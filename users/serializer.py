@@ -1,0 +1,112 @@
+
+from rest_framework import serializers
+from django.contrib.auth import authenticate
+from phonenumber_field.serializerfields import PhoneNumberField
+
+from .models import User
+
+
+# Registration Serializer
+class UserRegistrationSerializer(serializers.ModelSerializer):
+    phone = PhoneNumberField(region="BD")
+
+
+    password = serializers.CharField(
+        write_only=True,
+        min_length=8
+    )
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "role",
+            "name",
+            "email",
+            "user_name",
+            "phone",
+            "password",
+        ]
+
+        read_only_fields = ["id"]
+
+    def validate_email(self, value):
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(
+                "Email already exists"
+            )
+        return value
+
+    def validate_user_name(self, value):
+        if User.objects.filter(user_name__iexact=value).exists():
+            raise serializers.ValidationError(
+                "Username already exists"
+            )
+        return value
+
+    def create(self, validated_data):
+
+        password = validated_data.pop("password")
+
+        return User.objects.create_user(
+            password=password,
+            **validated_data
+        )
+
+
+# User Profile Serializer
+class UserSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "role",
+            "name",
+            "email",
+            "user_name",
+            "phone",
+        ]
+
+        read_only_fields = [
+            "id",
+            "role",
+            "email",
+        ]
+
+
+# Login Serializer
+class LoginSerializer(serializers.Serializer):
+
+    email = serializers.EmailField()
+
+    password = serializers.CharField(
+        write_only=True
+    )
+
+    def validate(self, attrs):
+
+        email = attrs.get("email")
+        password = attrs.get("password")
+
+        user = authenticate(
+            request=self.context.get("request"),
+            email=email,
+            password=password
+        )
+
+        if not user:
+            raise serializers.ValidationError(
+                "Invalid email or password"
+            )
+
+        if not user.is_active:
+            raise serializers.ValidationError(
+                "Account is inactive"
+            )
+
+        attrs["user"] = user
+
+        return attrs
