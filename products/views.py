@@ -13,9 +13,6 @@ from .serializers import (
     ProductSerializer, ProductSizeSerializer,
 )
 
-OWNER = "user"  # Store মডেলে মালিকের field এর নাম
-
-
 def owns(user, store):
     return getattr(store, OWNER) == user
 
@@ -27,11 +24,13 @@ def visible(user, prefix=""):
         q |= Q(**{f"{prefix}store__{OWNER}": user})
     return q
 
+OWNER = "user"
 
 class IsStoreOwnerOrReadOnly(BasePermission):
+    message = "শুধু vendor এই কাজ করতে পারবে।"
 
     def has_permission(self, request, view):
-        if request.method in SAFE_METHODS:   # দেখা সবার জন্য
+        if request.method in SAFE_METHODS:
             return True
         return request.user.is_authenticated and Store.objects.filter(
             user=request.user, is_active=True
@@ -56,7 +55,7 @@ class CategoryViewSet(ModelViewSet):
 
 class ProductViewSet(ModelViewSet):
     serializer_class = ProductSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly, IsStoreOwnerOrReadOnly]
+    permission_classes = [IsStoreOwnerOrReadOnly]
 
     def get_queryset(self):
         return (
@@ -74,7 +73,7 @@ class ProductViewSet(ModelViewSet):
 
 
 class ProductChildViewSet(ModelViewSet):
-    permission_classes = [IsAuthenticatedOrReadOnly, IsStoreOwnerOrReadOnly]
+    permission_classes = [ IsStoreOwnerOrReadOnly]
 
     def get_queryset(self):
         return (

@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
+from products.views import IsStoreOwnerOrReadOnly
 
 from products.models import Product
 from .models import Order, VendorOrder

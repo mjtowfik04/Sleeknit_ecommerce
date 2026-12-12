@@ -30,6 +30,9 @@ class Category(models.Model):
                 self.slug = f"{base}-{uuid.uuid4().hex[:6]}"
             super().save(*args, **kwargs)
 
+    def __str__(self):
+        return self.name
+
 
 class Product(models.Model):
     class Status(models.TextChoices):
@@ -89,7 +92,7 @@ class Product(models.Model):
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
-        default=Status.PENDING
+        default=Status.APPROVED
     )
     slug = models.SlugField(unique=True, blank=True)
     is_active = models.BooleanField(default=True)

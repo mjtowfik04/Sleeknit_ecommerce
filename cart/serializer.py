@@ -13,10 +13,14 @@ class CartItemSerializer(serializers.ModelSerializer):
     subtotal = serializers.DecimalField(
         max_digits=12, decimal_places=2, read_only=True
     )
+    size_label = serializers.SerializerMethodField()
+
+    def get_size_label(self, obj):
+        return f"{obj.size.get_size_display()} ({obj.size.value})"
 
     class Meta:
         model = CartItem
-        fields = ["id", "product", "product_name", "size", "quantity", "subtotal"]
+        fields = ["id", "product", "product_name", "size", "size_label", "quantity", "subtotal"]
 
     def validate(self, attrs):
         item = self.instance
