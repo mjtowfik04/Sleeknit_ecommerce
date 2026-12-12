@@ -42,3 +42,26 @@ class User (AbstractUser):
         return self.email
 
 
+
+from django.conf import settings
+from django.db import models
+
+
+class EmailOTP(models.Model):
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="email_otp"
+    )
+
+    otp = models.CharField(max_length=128)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    expires_at = models.DateTimeField()
+
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    def __str__(self):
+        return f"OTP - {self.user.email}"

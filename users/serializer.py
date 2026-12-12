@@ -2,7 +2,6 @@
 from rest_framework import serializers
 from django.contrib.auth import authenticate
 from phonenumber_field.serializerfields import PhoneNumberField
-
 from .models import User
 
 
@@ -49,10 +48,13 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 
         password = validated_data.pop("password")
 
-        return User.objects.create_user(
-            password=password,
-            **validated_data
-        )
+        user = User.objects.create_user(
+        password=password,
+        is_active=False,
+        **validated_data
+    )
+
+        return user
 
 
 # User Profile Serializer
@@ -110,3 +112,14 @@ class LoginSerializer(serializers.Serializer):
         attrs["user"] = user
 
         return attrs
+
+
+
+class VerifyOTPSerializer(serializers.Serializer):
+
+    email = serializers.EmailField()
+
+    otp = serializers.CharField(
+        min_length=6,
+        max_length=6
+    )
