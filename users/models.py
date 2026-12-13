@@ -2,6 +2,9 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 from phonenumber_field.modelfields import PhoneNumberField
 from users.managers import CustomUserManager
+from django.conf import settings
+from django.db import models
+
 
 class User (AbstractUser):
 
@@ -43,8 +46,6 @@ class User (AbstractUser):
 
 
 
-from django.conf import settings
-from django.db import models
 
 
 class EmailOTP(models.Model):
@@ -56,11 +57,8 @@ class EmailOTP(models.Model):
     )
 
     otp = models.CharField(max_length=128)
-
     created_at = models.DateTimeField(auto_now_add=True)
-
     expires_at = models.DateTimeField()
-
     attempts = models.PositiveSmallIntegerField(default=0)
 
     def __str__(self):

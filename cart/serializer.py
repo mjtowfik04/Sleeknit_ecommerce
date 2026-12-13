@@ -16,7 +16,7 @@ class CartItemSerializer(serializers.ModelSerializer):
     size_label = serializers.SerializerMethodField()
 
     def get_size_label(self, obj):
-        return f"{obj.size.get_size_display()} ({obj.size.value})"
+        return f"{obj.size.get_size_display()})"
 
     class Meta:
         model = CartItem

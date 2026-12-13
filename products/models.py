@@ -163,4 +163,4 @@ class ProductSize(models.Model):
     class Meta:
         unique_together = ("product", "size", "value")
     def __str__(self):
-        return f"{self.product.name} - {self.size} - {self.value}"
+        return f"{self.product.name} - {self.size} "
