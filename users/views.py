@@ -7,7 +7,9 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework.generics import DestroyAPIView,UpdateAPIView
 
+from products.paginations import DefaultPagination
 from .models import User, EmailOTP
 from .serializer import (
     UserRegistrationSerializer,
@@ -46,6 +48,7 @@ class UserRegistrationView(generics.CreateAPIView):
 class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
     throttle_classes = [ScopedRateThrottle]
+    pagination_class = DefaultPagination
     throttle_scope = "login"
 
     def post(self, request):
@@ -75,10 +78,14 @@ class LoginView(APIView):
 
 
 # User List (শুধু admin)
-class UserListView(generics.ListAPIView):
+class UserListView(generics.ListAPIView,
+                generics.DestroyAPIView,
+                generics.UpdateAPIView
+                ):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAdminUser]
+    pagination_class = DefaultPagination
 
 
 # My Profile

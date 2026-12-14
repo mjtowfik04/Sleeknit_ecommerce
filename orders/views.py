@@ -6,11 +6,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 from products.views import IsStoreOwnerOrReadOnly
-
 from products.models import Product
 from .models import Order, VendorOrder
 from .serializers import OrderSerializer, VendorOrderSerializer
-
+from products.paginations import DefaultPagination
 NEXT = {
     "pending": ["accepted", "cancelled"],
     "accepted": ["processing", "cancelled"],
@@ -32,6 +31,7 @@ class OrderViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
                    mixins.RetrieveModelMixin, GenericViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = DefaultPagination
 
     def get_queryset(self):
         return Order.objects.filter(customer=self.request.user).order_by("-created_at")
@@ -69,6 +69,7 @@ class VendorOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                          GenericViewSet):
     serializer_class = VendorSideSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = DefaultPagination
 
     def get_queryset(self):
         return VendorOrder.objects.filter(
