@@ -72,6 +72,15 @@ class Product(models.Model):
         blank=True,
         validators=[MinValueValidator(0)]
     )
+    class WeightUnit(models.TextChoices):
+        KG = "kg", "kg"
+        GRAM = "g", "g"
+
+    weight_unit = models.CharField(
+        max_length=2,
+        choices=WeightUnit.choices,
+        default=WeightUnit.KG
+    )
     has_discount = models.BooleanField(default=False)
     discount_percentage = models.DecimalField(
         max_digits=5,
@@ -104,6 +113,15 @@ class Product(models.Model):
             base = slugify(self.name)[:40] or "product"
             self.slug = f"{base}-{uuid.uuid4().hex[:6]}"
         super().save(*args, **kwargs)
+
+    @property
+    def weight_label(self):
+        if self.weight is None:
+            return None
+        number = f"{self.weight:f}"
+        if "." in number:
+            number = number.rstrip("0").rstrip(".")
+        return f"{number} {self.weight_unit}"
 
     @property
     def final_price(self):

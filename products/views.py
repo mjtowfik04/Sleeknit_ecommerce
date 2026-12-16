@@ -28,8 +28,6 @@ def visible(user, prefix=""):
 OWNER = "user"
 
 class IsStoreOwnerOrReadOnly(BasePermission):
-    message = "শুধু vendor এই কাজ করতে পারবে।"
-
     def has_permission(self, request, view):
         if request.method in SAFE_METHODS:
             return True

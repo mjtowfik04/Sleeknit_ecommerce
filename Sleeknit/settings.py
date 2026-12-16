@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from datetime import timedelta
 from decouple import config
@@ -180,3 +179,9 @@ SIMPLE_JWT = {
 # CORS_ALLOWED_ORIGINS = [
   
 # ]
+
+# SSLCommerz
+SSLCOMMERZ_STORE_ID = config('SSLCOMMERZ_STORE_ID', default='')
+SSLCOMMERZ_STORE_PASSWORD = config('SSLCOMMERZ_STORE_PASSWORD', default='')
+SSLCOMMERZ_SANDBOX = config('SSLCOMMERZ_SANDBOX', default=True, cast=bool)
+BACKEND_URL = config('BACKEND_URL', default='http://127.0.0.1:8000')

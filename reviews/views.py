@@ -1,4 +1,3 @@
-
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 
@@ -39,3 +38,7 @@ class ReviewViewSet(viewsets.ModelViewSet):
             user=self.request.user,
             is_verified_purchase=False
         )
+
+    # বদলানো review আবার admin approval এর জন্য যাবে
+    def perform_update(self, serializer):
+        serializer.save(status=Review.Status.PENDING)

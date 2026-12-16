@@ -45,6 +45,8 @@ class OrderViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
             p.status not in ["pending", "cancelled"] for p in parts
         ):
             raise serializers.ValidationError("এই order আর cancel করা যাবে না।")
+        if order.payments.filter(status="success").exists():
+            raise serializers.ValidationError("Payment হয়ে গেছে, refund এর জন্য যোগাযোগ করুন।")
         for part in parts:
             if part.status != "cancelled":
                 cancel_vendor_order(part)
