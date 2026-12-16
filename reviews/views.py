@@ -1,42 +1,41 @@
 
-from django.db import models
-from django.conf import settings
-from products.models import Product
+from rest_framework import viewsets
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+
+from .models import Review
+from .serializers import ReviewSerializer
+from .permissions import IsReviewOwnerOrReadOnly
 
 
-class Review(models.Model):
+class ReviewViewSet(viewsets.ModelViewSet):
 
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="reviews"
-    )
+    serializer_class = ReviewSerializer
 
-    product = models.ForeignKey(
-        Product,
-        on_delete=models.CASCADE,
-        related_name="reviews"
-    )
+    permission_classes = [
+        IsAuthenticatedOrReadOnly,
+        IsReviewOwnerOrReadOnly,
+    ]
 
-    rating = models.PositiveSmallIntegerField()
+    def get_queryset(self):
 
-    comment = models.TextField(blank=True)
+        queryset = Review.objects.filter(
+            status=Review.Status.APPROVED
+        )
 
-    created_at = models.DateTimeField(auto_now_add=True)
+        if self.request.user.is_authenticated:
 
-    updated_at = models.DateTimeField(auto_now=True)
+            if self.request.user.is_staff:
+                return Review.objects.all()
 
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "product"],
-                name="unique_user_product_review"
-            ),
-            models.CheckConstraint(
-                condition=models.Q(rating__gte=1, rating__lte=5),
-                name="rating_between_1_and_5"
-            )
-        ]
+            return Review.objects.filter(
+                user=self.request.user
+            ) | queryset
 
-    def __str__(self):
-        return f"{self.product.name} - {self.rating}"
+        return queryset
+
+    def perform_create(self, serializer):
+
+        serializer.save(
+            user=self.request.user,
+            is_verified_purchase=False
+        )
