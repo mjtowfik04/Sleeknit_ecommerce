@@ -6,7 +6,9 @@ from .models import Cart, CartItem
 
 class CartItemSerializer(serializers.ModelSerializer):
     product = serializers.PrimaryKeyRelatedField(
-        queryset=Product.objects.filter(status="approved", is_active=True)
+        queryset=Product.objects.filter(
+            status="approved", is_active=True, store__is_active=True
+        )
     )
     product_name = serializers.CharField(source="product.name", read_only=True)
     quantity = serializers.IntegerField(min_value=1, default=1)
@@ -16,7 +18,7 @@ class CartItemSerializer(serializers.ModelSerializer):
     size_label = serializers.SerializerMethodField()
 
     def get_size_label(self, obj):
-        return f"{obj.size.get_size_display()})"
+        return obj.size.get_size_display()
 
     class Meta:
         model = CartItem
@@ -29,6 +31,13 @@ class CartItemSerializer(serializers.ModelSerializer):
 
         if item and (product != item.product or size != item.size):
             raise serializers.ValidationError("আপডেটে শুধু quantity বদলানো যাবে।")
+        # update এর সময়ও product ও দোকান সক্রিয় কি না দেখতে হবে
+        if not (
+            product.status == "approved"
+            and product.is_active
+            and product.store.is_active
+        ):
+            raise serializers.ValidationError({"product": "এই প্রোডাক্ট এখন পাওয়া যাচ্ছে না।"})
         if size.product_id != product.id:
             raise serializers.ValidationError({"size": "এই সাইজ এই প্রোডাক্টের না।"})
 

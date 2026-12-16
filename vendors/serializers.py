@@ -8,9 +8,9 @@ class StoreSerializer(serializers.ModelSerializer):
         model = Store
         fields = [
             "id", "user", "business_name", "address",
-            "logo", "nid", "is_active", "created_at",
+            "logo", "nid", "status", "is_active", "created_at",
         ]
-        read_only_fields = ["id", "user", "is_active", "created_at"]
+        read_only_fields = ["id", "user", "status", "is_active", "created_at"]
         # NID জমা দেওয়া যাবে, কিন্তু response এ দেখাবে না
         extra_kwargs = {"nid": {"write_only": True}}
 
@@ -20,3 +20,14 @@ class StoreSerializer(serializers.ModelSerializer):
         if not self.instance and Store.objects.filter(user=user).exists():
             raise serializers.ValidationError("আপনার আগে থেকেই একটা দোকান আছে।")
         return attrs
+
+
+class AdminStoreSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta:
+        model = Store
+        fields = [
+            "id", "user", "email", "business_name", "address",
+            "logo", "nid", "status", "created_at",
+        ]

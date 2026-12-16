@@ -1,9 +1,13 @@
-
 from django.db import models
 from django.conf import settings
 from django.utils.text import slugify
 
 class Store(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        SUSPENDED = "suspended", "Suspended"
+
     nid=models.ImageField(
         upload_to="nid/"
     )
@@ -19,7 +23,17 @@ class Store(models.Model):
         blank=True,
         null=True
     )
-    is_active = models.BooleanField(default=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    # status থেকে নিজে থেকেই সেট হয়
+    is_active = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    def save(self, *args, **kwargs):
+        self.is_active = self.status == self.Status.APPROVED
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "is_active"}
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.business_name

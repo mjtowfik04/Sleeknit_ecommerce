@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.db.models import F
 from rest_framework import serializers
+from phonenumber_field.serializerfields import PhoneNumberField
 from cart.models import Cart
 from products.models import Product
 from .models import Order, OrderItem, VendorOrder
@@ -24,6 +25,7 @@ class VendorOrderSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     vendor_orders = VendorOrderSerializer(many=True, read_only=True)
+    phone = PhoneNumberField(region="BD")
 
     class Meta:
         model = Order
@@ -47,6 +49,7 @@ class OrderSerializer(serializers.ModelSerializer):
             product = item.product
             updated = Product.objects.filter(
                 pk=product.pk, status="approved", is_active=True,
+                store__is_active=True,
                 stock__gte=item.quantity,
             ).update(stock=F("stock") - item.quantity)
             if not updated:

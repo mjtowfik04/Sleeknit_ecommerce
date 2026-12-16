@@ -1,3 +1,9 @@
+from django.db.models import ProtectedError
+from rest_framework import mixins, serializers
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAdminUser
+from rest_framework.response import Response
+from rest_framework.viewsets import GenericViewSet
 from django.db.models import Q
 from rest_framework.permissions import (
     SAFE_METHODS, BasePermission, IsAuthenticatedOrReadOnly,
@@ -5,7 +11,7 @@ from rest_framework.permissions import (
 from rest_framework.viewsets import ModelViewSet
 
 from .models import Store
-from .serializers import StoreSerializer
+from .serializers import AdminStoreSerializer, StoreSerializer
 
 
 class IsOwnerOrReadOnly(BasePermission):
@@ -26,3 +32,39 @@ class StoreViewSet(ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+
+# শুধু admin (is_staff) এর জন্য
+class AdminStoreViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                        mixins.DestroyModelMixin, GenericViewSet):
+    serializer_class = AdminStoreSerializer
+    permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        queryset = Store.objects.select_related("user").order_by("-created_at")
+        status = self.request.query_params.get("status")
+        if status:
+            queryset = queryset.filter(status=status)
+        return queryset
+
+    def set_status(self, new_status):
+        store = self.get_object()
+        store.status = new_status
+        store.save(update_fields=["status"])
+        return Response(self.get_serializer(store).data)
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        return self.set_status(Store.Status.APPROVED)
+
+    @action(detail=True, methods=["post"])
+    def suspend(self, request, pk=None):
+        return self.set_status(Store.Status.SUSPENDED)
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise serializers.ValidationError(
+                "এই দোকানের order আছে, তাই delete করা যাবে না। suspend করুন।"
+            )

@@ -1,13 +1,15 @@
 from django.contrib.auth.hashers import check_password
+from django.contrib.auth.models import update_last_login
+from django.db import transaction
+from django.db.models import ProtectedError
 from django.utils import timezone
-from rest_framework import generics, permissions, status
+from rest_framework import generics, permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
-from rest_framework.generics import DestroyAPIView,UpdateAPIView
 
 from products.paginations import DefaultPagination
 from .models import User, EmailOTP
@@ -28,6 +30,8 @@ class UserRegistrationView(generics.CreateAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "register"
 
+    # email পাঠাতে ব্যর্থ হলে user তৈরিও বাতিল হবে
+    @transaction.atomic
     def perform_create(self, serializer):
         user = serializer.save()
         generate_and_send_otp(user)
@@ -48,7 +52,6 @@ class UserRegistrationView(generics.CreateAPIView):
 class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
     throttle_classes = [ScopedRateThrottle]
-    pagination_class = DefaultPagination
     throttle_scope = "login"
 
     def post(self, request):
@@ -60,6 +63,7 @@ class LoginView(APIView):
 
         user = serializer.validated_data["user"]
         refresh = RefreshToken.for_user(user)
+        update_last_login(None, user)
 
         return Response(
             {
@@ -78,14 +82,28 @@ class LoginView(APIView):
 
 
 # User List (শুধু admin)
-class UserListView(generics.ListAPIView,
-                generics.DestroyAPIView,
-                generics.UpdateAPIView
-                ):
-    queryset = User.objects.all()
+class UserListView(generics.ListAPIView):
+    queryset = User.objects.all().order_by("id")
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAdminUser]
     pagination_class = DefaultPagination
+
+
+# একজন user দেখা, update, delete (শুধু admin)
+class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = User.objects.all()
+    serializer_class = UserSerializer
+    permission_classes = [permissions.IsAdminUser]
+
+    def perform_destroy(self, instance):
+        if instance == self.request.user:
+            raise serializers.ValidationError("নিজেকে delete করা যাবে না।")
+        try:
+            instance.delete()
+        except ProtectedError:
+            raise serializers.ValidationError(
+                "এই user এর order আছে, তাই delete করা যাবে না।"
+            )
 
 
 # My Profile
@@ -119,18 +137,20 @@ class LogoutView(APIView):
 
         try:
             token = RefreshToken(refresh_token)
+            # অন্য user এর token দিয়ে logout করানো যাবে না
+            if str(token.get("user_id")) != str(request.user.id):
+                raise TokenError("Token does not belong to this user")
             token.blacklist()
-
-            return Response(
-                {"message": "Logout successful"},
-                status=status.HTTP_200_OK,
-            )
-
         except TokenError:
             return Response(
                 {"error": "Invalid refresh token"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        return Response(
+            {"message": "Logout successful"},
+            status=status.HTTP_200_OK,
+        )
 
 
 # Verify OTP
@@ -139,6 +159,8 @@ class VerifyOTPView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
+    # lock থাকায় একসাথে অনেক request দিয়ে attempt limit এড়ানো যাবে না
+    @transaction.atomic
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -146,11 +168,14 @@ class VerifyOTPView(APIView):
         email = serializer.validated_data["email"]
         otp = serializer.validated_data["otp"]
 
-        try:
-            user = User.objects.get(email__iexact=email)
-            otp_obj = EmailOTP.objects.get(user=user)
-        except (User.DoesNotExist, EmailOTP.DoesNotExist):
-            # সব ক্ষেত্রে একই generic message (user enumeration এড়াতে)
+        otp_obj = (
+            EmailOTP.objects.select_for_update()
+            .select_related("user")
+            .filter(user__email__iexact=email)
+            .first()
+        )
+
+        if not otp_obj:
             return Response(
                 {"error": "Invalid email or OTP"},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -162,8 +187,8 @@ class VerifyOTPView(APIView):
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
+        # record মুছছি না, resend এর জন্য লাগবে
         if timezone.now() > otp_obj.expires_at:
-            otp_obj.delete()
             return Response(
                 {"error": "OTP expired. Request a new OTP."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -177,11 +202,40 @@ class VerifyOTPView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        user = otp_obj.user
         user.is_active = True
         user.save(update_fields=["is_active"])
         otp_obj.delete()
 
         return Response(
             {"message": "Email verified successfully. You can login now."},
+            status=status.HTTP_200_OK,
+        )
+
+
+# Resend OTP
+class ResendOTPView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "otp"
+
+    @transaction.atomic
+    def post(self, request):
+        email = serializers.EmailField().run_validation(
+            request.data.get("email", "")
+        )
+
+        # শুধু যারা এখনও verify করেনি
+        user = User.objects.filter(
+            email__iexact=email,
+            is_active=False,
+            email_otp__isnull=False,
+        ).first()
+
+        if user:
+            generate_and_send_otp(user)
+
+        return Response(
+            {"message": "If the account is unverified, a new OTP has been sent."},
             status=status.HTTP_200_OK,
         )

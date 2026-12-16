@@ -4,10 +4,8 @@ from rest_framework.permissions import (
     SAFE_METHODS, AllowAny, BasePermission,
     IsAdminUser, IsAuthenticatedOrReadOnly,
 )
-from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.viewsets import ModelViewSet
-from rest_framework.filters import SearchFilter, OrderingFilter
-from .paginations import DefaultPagination
+
 from vendors.models import Store
 from .models import Category, Product, ProductImage, ProductSize
 from .serializers import (
@@ -21,7 +19,8 @@ def owns(user, store):
 
 def visible(user, prefix=""):
     """কে কোন প্রোডাক্ট দেখতে পাবে"""
-    q = Q(**{f"{prefix}status": "approved", f"{prefix}is_active": True})
+    q = Q(**{f"{prefix}status": "approved", f"{prefix}is_active": True,
+           f"{prefix}store__is_active": True})
     if user.is_authenticated:
         q |= Q(**{f"{prefix}store__{OWNER}": user})
     return q
@@ -29,7 +28,7 @@ def visible(user, prefix=""):
 OWNER = "user"
 
 class IsStoreOwnerOrReadOnly(BasePermission):
-    # "শুধু vendor এই কাজ করতে পারবে।"
+    message = "শুধু vendor এই কাজ করতে পারবে।"
 
     def has_permission(self, request, view):
         if request.method in SAFE_METHODS:
@@ -58,10 +57,6 @@ class CategoryViewSet(ModelViewSet):
 class ProductViewSet(ModelViewSet):
     serializer_class = ProductSerializer
     permission_classes = [IsStoreOwnerOrReadOnly]
-    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    pagination_class = DefaultPagination
-    search_fields = ['name']
-    ordering_fields = ['price', 'updated_at']
 
     def get_queryset(self):
         return (
@@ -80,7 +75,6 @@ class ProductViewSet(ModelViewSet):
 
 class ProductChildViewSet(ModelViewSet):
     permission_classes = [ IsStoreOwnerOrReadOnly]
-    pagination_class = DefaultPagination
 
     def get_queryset(self):
         return (
@@ -101,9 +95,8 @@ class ProductChildViewSet(ModelViewSet):
 class ProductImageViewSet(ProductChildViewSet):
     model = ProductImage
     serializer_class = ProductImageSerializer
-    pagination_class = DefaultPagination
+
 
 class ProductSizeViewSet(ProductChildViewSet):
     model = ProductSize
     serializer_class = ProductSizeSerializer
-    pagination_class = DefaultPagination
