@@ -2,7 +2,6 @@ import uuid
 from urllib.parse import urlencode
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-
 from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponseRedirect

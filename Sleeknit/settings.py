@@ -2,23 +2,15 @@ from pathlib import Path
 from datetime import timedelta
 from decouple import config, Csv
 import dj_database_url
+import cloudinary
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
-
-# SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = config('SECRET_KEY')
-
 DEBUG = config('DEBUG', default=False, cast=bool)
-
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='', cast=Csv())
 
 AUTH_USER_MODEL = 'users.User'
-# Application definition
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -26,21 +18,23 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
+    # ক্রম গুরুত্বপূর্ণ: cloudinary_storage -> staticfiles -> cloudinary
+    'cloudinary_storage',
     'django.contrib.staticfiles',
-    "rest_framework",
+    'cloudinary',
+    'rest_framework',
     'drf_spectacular',
     'rest_framework_simplejwt.token_blacklist',
     'phonenumber_field',
     'corsheaders',
     'users',
-    "vendors",
-    "products",
-    "cart",
-    "orders",
-    "payments",
-    "reviews",
-    "wishlist",
-    
+    'vendors',
+    'products',
+    'cart',
+    'orders',
+    'payments',
+    'reviews',
+    'wishlist',
 ]
 
 MIDDLEWARE = [
@@ -74,65 +68,55 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'Sleeknit.wsgi.application'
 
-
-# Database
-# https://docs.djangoproject.com/en/6.1/ref/settings/#databases
-
+# Database (decouple দিয়েই পড়া হচ্ছে, আলাদা dotenv লাগবে না)
 DATABASES = {
-    'default': dj_database_url.config(
-        default=f"sqlite:///{(BASE_DIR / 'db.sqlite3').as_posix()}",
-        conn_max_age=60,
+    'default': dj_database_url.parse(
+        config('DATABASE_URL'),
+        conn_max_age=600,
+        ssl_require=not DEBUG,
     )
 }
 
-
-# Password validation
-# https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
-
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
-    },
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-
-# Internationalization
-# https://docs.djangoproject.com/en/6.1/topics/i18n/
-
 LANGUAGE_CODE = 'en-us'
-
 TIME_ZONE = 'UTC'
-
 USE_I18N = True
-
 USE_TZ = True
 
-
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.1/howto/static-files/
-
+# Static files
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
 # NID এখানে থাকবে, কোনো public URL নেই
+# (হোস্টিং-এ ডিস্ক মুছে যেতে পারে, তাই প্রোডাকশনে Cloudinary 'authenticated' টাইপ ভাবুন)
 PRIVATE_MEDIA_ROOT = BASE_DIR / 'private'
-MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+
+# Media -> Cloudinary
+MEDIA_URL = '/media/'
+
+CLOUDINARY_STORAGE = {
+    'CLOUD_NAME': config('CLOUDINARY_CLOUD_NAME'),
+    'API_KEY': config('CLOUDINARY_API_KEY'),
+    'API_SECRET': config('CLOUDINARY_API_SECRET'),
+}
+
+# Django 5.1+ এ DEFAULT_FILE_STORAGE নেই, STORAGES ব্যবহার করতে হয়
+STORAGES = {
+    'default': {
+        'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
 
 # Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-# Email Configuration (Django 6.1+)
-
-
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
@@ -143,12 +127,11 @@ EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = config('EMAIL_HOST_USER')
 
 REST_FRAMEWORK = {
-    "EXCEPTION_HANDLER": "Sleeknit.exceptions.handler",
-    "NUM_PROXIES": config("NUM_PROXIES", default=None, cast=lambda v: int(v) if v else None),
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+    'EXCEPTION_HANDLER': 'Sleeknit.exceptions.handler',
+    'NUM_PROXIES': config('NUM_PROXIES', default=None, cast=lambda v: int(v) if v else None),
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
-
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
@@ -161,14 +144,13 @@ REST_FRAMEWORK = {
         'otp': '5/minute',
         'refresh': '10/minute',
     },
-
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "Sleeknit E-commerce",
-    "DESCRIPTION": "Bdcalling academy project",
-    "VERSION": "1.0.0",
+    'TITLE': 'Sleeknit E-commerce',
+    'DESCRIPTION': 'Bdcalling academy project',
+    'VERSION': '1.0.0',
 }
 
 SIMPLE_JWT = {
@@ -186,10 +168,12 @@ CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
 # একাধিক worker হলে rate limit ঠিক রাখতে Redis লাগবে
 REDIS_URL = config('REDIS_URL', default='')
 if REDIS_URL:
-    CACHES = {'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-        'LOCATION': REDIS_URL,
-    }}
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+        }
+    }
 
 # HTTPS
 if not DEBUG:
