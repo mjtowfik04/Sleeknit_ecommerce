@@ -52,6 +52,7 @@ class OrderViewSet(mixins.CreateModelMixin, mixins.ListModelMixin,
                 cancel_vendor_order(part)
         order.status = "cancelled"
         order.save(update_fields=["status"])
+        order.payments.filter(status="pending").update(status="failed")
         return Response(self.get_serializer(order).data)
 
 
@@ -88,9 +89,18 @@ class VendorOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if new not in NEXT.get(part.status, []):
             raise serializers.ValidationError("এই status দেওয়া যাবে না।")
 
+        paid = order.payments.filter(status="success").first()
+        cod = order.payments.filter(method="cod", status="pending")
+        if new != "cancelled" and not (paid or cod.exists()):
+            raise serializers.ValidationError("Payment না হওয়া order নেওয়া যাবে না।")
+
         if new == "cancelled":
             cancel_vendor_order(part)
             order.total_amount -= part.subtotal
+            if paid:  # admin এই টাকা ফেরত দেবে
+                paid.refund_amount = min(paid.amount, paid.refund_amount + part.subtotal)
+                paid.save(update_fields=["refund_amount"])
+            cod.update(amount=order.total_amount)
         else:
             part.status = new
             part.save(update_fields=["status"])
@@ -104,4 +114,8 @@ class VendorOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         elif active == {"delivered"}:
             order.status = "delivered"
         order.save(update_fields=["status", "total_amount"])
+        if order.status == "delivered":
+            cod.update(status="success", amount=order.total_amount)
+        elif order.status == "cancelled":
+            cod.update(status="failed")
         return Response(self.get_serializer(part).data)

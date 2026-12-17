@@ -1,6 +1,11 @@
 from django.db import models
 from django.conf import settings
-from django.utils.text import slugify
+from django.core.files.storage import FileSystemStorage
+
+
+def private_storage():
+    return FileSystemStorage(location=settings.PRIVATE_MEDIA_ROOT)
+
 
 class Store(models.Model):
     class Status(models.TextChoices):
@@ -9,7 +14,8 @@ class Store(models.Model):
         SUSPENDED = "suspended", "Suspended"
 
     nid=models.ImageField(
-        upload_to="nid/"
+        upload_to="nid/",
+        storage=private_storage,
     )
     user = models.OneToOneField(
             settings.AUTH_USER_MODEL,

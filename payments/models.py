@@ -16,6 +16,7 @@ class Payment(models.Model):
         SUCCESS = "success", "Success"
         FAILED = "failed", "Failed"
         REFUNDED = "refunded", "Refunded"
+        REFUND_DUE = "refund_due", "Refund Due"
 
     order = models.ForeignKey(
         Order,
@@ -45,6 +46,10 @@ class Payment(models.Model):
         choices=Status.choices,
         default=Status.PENDING
     )
+
+    # কত টাকা গ্রাহককে ফেরত দিতে হবে
+    refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    gateway_url = models.URLField(max_length=500, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 

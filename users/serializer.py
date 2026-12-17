@@ -1,6 +1,8 @@
 
 from rest_framework import serializers
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from phonenumber_field.serializerfields import PhoneNumberField
 from .models import User
 
@@ -44,6 +46,14 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def validate(self, attrs):
+        data = {k: v for k, v in attrs.items() if k != "password"}
+        try:
+            validate_password(attrs["password"], User(**data))
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"password": error.messages})
+        return attrs
+
     def create(self, validated_data):
 
         password = validated_data.pop("password")
@@ -78,6 +88,12 @@ class UserSerializer(serializers.ModelSerializer):
             "email",
         ]
 
+    def validate_user_name(self, value):
+        others = User.objects.exclude(pk=self.instance.pk)
+        if others.filter(user_name__iexact=value).exists():
+            raise serializers.ValidationError("Username already exists")
+        return value
+
 
 # Login Serializer
 class LoginSerializer(serializers.Serializer):
@@ -92,6 +108,10 @@ class LoginSerializer(serializers.Serializer):
 
         email = attrs.get("email")
         password = attrs.get("password")
+
+        if not User.objects.filter(email=email).exists():
+            match = User.objects.filter(email__iexact=email).first()
+            email = match.email if match else email
 
         user = authenticate(
             request=self.context.get("request"),

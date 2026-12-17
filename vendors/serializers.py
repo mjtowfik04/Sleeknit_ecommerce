@@ -19,6 +19,13 @@ class StoreSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         if not self.instance and Store.objects.filter(user=user).exists():
             raise serializers.ValidationError("আপনার আগে থেকেই একটা দোকান আছে।")
+        store = self.instance
+        if store and store.status == Store.Status.APPROVED:
+            name = attrs.get("business_name", store.business_name)
+            if name != store.business_name or "nid" in attrs:
+                raise serializers.ValidationError(
+                    "অনুমোদিত দোকানের নাম বা NID বদলাতে admin এর সাথে যোগাযোগ করুন।"
+                )
         return attrs
 
 
@@ -31,3 +38,4 @@ class AdminStoreSerializer(serializers.ModelSerializer):
             "id", "user", "email", "business_name", "address",
             "logo", "nid", "status", "created_at",
         ]
+        extra_kwargs = {"nid": {"write_only": True}}

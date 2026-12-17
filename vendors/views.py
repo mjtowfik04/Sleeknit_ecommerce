@@ -1,4 +1,5 @@
 from django.db.models import ProtectedError
+from django.http import FileResponse, Http404
 from rest_framework import mixins, serializers
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAdminUser
@@ -60,6 +61,14 @@ class AdminStoreViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @action(detail=True, methods=["post"])
     def suspend(self, request, pk=None):
         return self.set_status(Store.Status.SUSPENDED)
+
+    @action(detail=True, methods=["get"])
+    def nid(self, request, pk=None):
+        """শুধু admin NID দেখতে পারবে"""
+        store = self.get_object()
+        if not store.nid or not store.nid.storage.exists(store.nid.name):
+            raise Http404
+        return FileResponse(store.nid.open("rb"))
 
     def perform_destroy(self, instance):
         try:

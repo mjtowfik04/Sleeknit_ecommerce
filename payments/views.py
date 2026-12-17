@@ -1,7 +1,12 @@
 import uuid
+from urllib.parse import urlencode
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db import transaction
+from django.http import HttpResponseRedirect
+from django.utils import timezone
 from rest_framework import mixins, serializers, status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -60,6 +65,18 @@ class PaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 )
 
             cod.update(status=Payment.Status.FAILED)
+            # চালু session থাকলে সেটাই ফেরত, নতুন করে খুলবে না
+            open_payment = order.payments.filter(
+                method=method, status=Payment.Status.PENDING,
+                amount=order.total_amount,
+                created_at__gte=timezone.now() - timedelta(minutes=30),
+            ).exclude(gateway_url="").first()
+            if open_payment:
+                return Response(
+                    {**PaymentSerializer(open_payment).data,
+                     "payment_url": open_payment.gateway_url},
+                    status=status.HTTP_201_CREATED,
+                )
             payment = Payment.objects.create(
                 order=order,
                 method=method,
@@ -74,6 +91,8 @@ class PaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             payment.save(update_fields=["status"])
             return Response({"error": str(error)}, status=status.HTTP_502_BAD_GATEWAY)
 
+        payment.gateway_url = url
+        payment.save(update_fields=["gateway_url"])
         return Response(
             {**PaymentSerializer(payment).data, "payment_url": url},
             status=status.HTTP_201_CREATED,
@@ -87,7 +106,9 @@ def confirm_payment(tran_id, val_id):
     ).first()
     if not payment or not val_id:
         return None
-    if payment.status == Payment.Status.SUCCESS:
+    if payment.status in (
+        Payment.Status.SUCCESS, Payment.Status.REFUND_DUE, Payment.Status.REFUNDED
+    ):
         return payment
 
     result = gateway.validate(val_id)
@@ -110,12 +131,24 @@ def confirm_payment(tran_id, val_id):
 
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=payment.order_id)
-        payment.status = Payment.Status.SUCCESS
-        payment.save(update_fields=["status"])
-        # cancel হওয়া order cancel ই থাকবে (refund দিতে হবে)
-        if order.status == Order.Status.PENDING:
-            order.status = Order.Status.CONFIRMED
-            order.save(update_fields=["status"])
+        payment.refresh_from_db()
+        if payment.status != Payment.Status.PENDING and payment.status != Payment.Status.FAILED:
+            return payment
+        duplicate = order.payments.filter(status=Payment.Status.SUCCESS).exists()
+        if duplicate or order.status == Order.Status.CANCELLED:
+            # টাকা এসেছে কিন্তু রাখা যাবে না
+            payment.status = Payment.Status.REFUND_DUE
+            payment.refund_amount = payment.amount
+        else:
+            payment.status = Payment.Status.SUCCESS
+            payment.refund_amount = max(payment.amount - order.total_amount, 0)
+            order.payments.filter(
+                method=Payment.Method.COD, status=Payment.Status.PENDING
+            ).update(status=Payment.Status.FAILED)
+            if order.status == Order.Status.PENDING:
+                order.status = Order.Status.CONFIRMED
+                order.save(update_fields=["status"])
+        payment.save(update_fields=["status", "refund_amount"])
     return payment
 
 
@@ -126,8 +159,16 @@ class CallbackView(APIView):
     throttle_classes = []
 
 
-class ConfirmView(CallbackView):
-    # success এবং ipn দুটোই এটা ব্যবহার করে
+def to_frontend(result, tran_id):
+    query = urlencode({"tran_id": tran_id or ""})
+    url = f"{settings.FRONTEND_URL.rstrip('/')}/payment/{result}?{query}"
+    response = HttpResponseRedirect(url)
+    response.status_code = 303
+    return response
+
+
+class IPNView(CallbackView):
+    # SSLCommerz server থেকে আসে, তাই JSON
     def post(self, request):
         try:
             payment = confirm_payment(
@@ -146,11 +187,24 @@ class ConfirmView(CallbackView):
         )
 
 
+class ConfirmView(IPNView):
+    # গ্রাহকের browser এখানে আসে
+    def post(self, request):
+        response = super().post(request)
+        if not settings.FRONTEND_URL:
+            return response
+        ok = response.status_code == 200 and response.data["status"] == "success"
+        return to_frontend("success" if ok else "review", request.data.get("tran_id"))
+
+
 class FailView(CallbackView):
     # fail এবং cancel
     def post(self, request):
+        tran_id = request.data.get("tran_id")
         Payment.objects.filter(
-            transaction_id=request.data.get("tran_id") or "-",
+            transaction_id=tran_id or "-",
             status=Payment.Status.PENDING,
         ).update(status=Payment.Status.FAILED)
+        if settings.FRONTEND_URL:
+            return to_frontend("failed", tran_id)
         return Response({"message": "Payment সম্পন্ন হয়নি।"})

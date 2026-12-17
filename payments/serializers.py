@@ -11,7 +11,7 @@ class PaymentSerializer(serializers.ModelSerializer):
         model = Payment
         fields = [
             "id", "order", "order_number", "method", "transaction_id",
-            "amount", "status", "created_at",
+            "amount", "status", "refund_amount", "created_at",
         ]
 
 
