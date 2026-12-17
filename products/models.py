@@ -5,11 +5,24 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from vendors.models import Store
 from decimal import Decimal, ROUND_HALF_UP
 from django.utils import timezone
-import uuid  
+
+
+def unique_slug(obj, text, fallback):
+    """নাম থেকে slug; আগে থাকলে শেষে -2, -3 বসে"""
+    base = slugify(text)[:200] or fallback
+    if base.isdigit():
+        base = f"{fallback}-{base}"
+    others = type(obj)._default_manager.exclude(pk=obj.pk)
+    slug, number = base, 2
+    while others.filter(slug=slug).exists():
+        slug = f"{base}-{number}"
+        number += 1
+    return slug
+
 
 class Category(models.Model):
     name = models.CharField(max_length=150)
-    slug = models.SlugField(unique=True, blank=True)
+    slug = models.SlugField(max_length=220, unique=True, blank=True)
     parent = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,
@@ -26,8 +39,7 @@ class Category(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     def save(self, *args, **kwargs):
             if not self.slug:
-                base = slugify(self.name)[:40] or "product"
-                self.slug = f"{base}-{uuid.uuid4().hex[:6]}"
+                self.slug = unique_slug(self, self.name, "category")
             super().save(*args, **kwargs)
 
     def __str__(self):
@@ -103,15 +115,14 @@ class Product(models.Model):
         choices=Status.choices,
         default=Status.APPROVED
     )
-    slug = models.SlugField(unique=True, blank=True)
+    slug = models.SlugField(max_length=220, unique=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base = slugify(self.name)[:40] or "product"
-            self.slug = f"{base}-{uuid.uuid4().hex[:6]}"
+            self.slug = unique_slug(self, f"{self.name} {self.category.name}", "product")
         super().save(*args, **kwargs)
 
     @property

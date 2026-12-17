@@ -7,7 +7,7 @@ from .models import Category, Product, ProductImage, ProductSize
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ["id", "name", "parent", "image", "is_active"]
+        fields = ["id", "name", "slug", "parent", "image", "is_active"]
         read_only_fields = ["id", "slug"]
 
 

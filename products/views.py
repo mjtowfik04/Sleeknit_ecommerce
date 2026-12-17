@@ -45,6 +45,7 @@ class IsStoreOwnerOrReadOnly(BasePermission):
 class CategoryViewSet(ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    lookup_field = "slug"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -54,6 +55,7 @@ class CategoryViewSet(ModelViewSet):
 
 class ProductViewSet(ModelViewSet):
     serializer_class = ProductSerializer
+    lookup_field = "slug"
     permission_classes = [IsStoreOwnerOrReadOnly]
 
     def get_queryset(self):
