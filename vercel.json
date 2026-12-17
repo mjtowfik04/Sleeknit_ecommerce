@@ -3,14 +3,14 @@
   "version": 2,
   "builds": [
     {
-      "src": "config/wsgi.py",
+      "src": "Sleeknit/wsgi.py",
       "use": "@vercel/python"
     }
   ],
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "config/wsgi.py"
+      "dest": "Sleeknit/wsgi.py"
     }
   ]
 }
