@@ -14,8 +14,10 @@ class Store(models.Model):
         SUSPENDED = "suspended", "Suspended"
 
     nid=models.ImageField(
-        upload_to="nid/",
-        storage=private_storage,
+        upload_to="stores/nid/",
+        blank=True,
+        null=True
+    
     )
     user = models.OneToOneField(
             settings.AUTH_USER_MODEL,
