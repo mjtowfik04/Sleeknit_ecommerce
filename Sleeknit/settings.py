@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import timedelta
 from decouple import config, Csv
 import dj_database_url
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import cloudinary
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -73,13 +74,30 @@ TEMPLATES = [
 WSGI_APPLICATION = 'Sleeknit.wsgi.application'
 
 # Database (decouple দিয়েই পড়া হচ্ছে, আলাদা dotenv লাগবে না)
+def _database_url():
+    """DATABASE_URL, না থাকলে Vercel-Supabase এর POSTGRES_URL"""
+    url = config('DATABASE_URL', default='') or config('POSTGRES_URL', default='')
+    if not url:
+        raise RuntimeError('DATABASE_URL (or POSTGRES_URL) is not set')
+    parts = urlsplit(url)
+    # Supabase এর ?supa=... পরামিতি psycopg বোঝে না
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k != 'supa']
+    return urlunsplit(parts._replace(query=urlencode(query))), parts.port
+
+
+_db_url, _db_port = _database_url()
+_pooled = _db_port == 6543  # Supabase transaction pooler
+
 DATABASES = {
     'default': dj_database_url.parse(
-        config('DATABASE_URL'),
-        conn_max_age=600,
+        _db_url,
+        conn_max_age=0 if _pooled else 600,
         ssl_require=not DEBUG,
     )
 }
+if _pooled:
+    DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
+    DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
