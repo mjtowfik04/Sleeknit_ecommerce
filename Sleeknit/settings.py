@@ -24,8 +24,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     # ক্রম গুরুত্বপূর্ণ: cloudinary_storage -> staticfiles -> cloudinary
-    'cloudinary_storage',
     'django.contrib.staticfiles',
+    # staticfiles এর পরে রাখতে হবে
+    'cloudinary_storage',
     'cloudinary',
     'rest_framework',
     'drf_spectacular',
