@@ -24,8 +24,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'cloudinary_storage',   # staticfiles-এর পরে
     'cloudinary',
+
+    'cloudinary_storage',   # staticfiles-এর পরে
     'rest_framework',
     'drf_spectacular',
     'rest_framework_simplejwt.token_blacklist',
@@ -97,6 +98,9 @@ DATABASES = {
 if _pooled:
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
     DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
+
+
+STATICFILES_STORAGE = STORAGES['staticfiles']['BACKEND']
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
