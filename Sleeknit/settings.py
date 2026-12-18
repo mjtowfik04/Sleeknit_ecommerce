@@ -24,9 +24,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'cloudinary',
-
-    'cloudinary_storage',   # staticfiles-এর পরে
+    'cloudinary',  # cloudinary_storage ইচ্ছাকরেই বাদ: এর collectstatic Django 5.1+ এ ক্র্যাশ করে
     'rest_framework',
     'drf_spectacular',
     'rest_framework_simplejwt.token_blacklist',
@@ -73,6 +71,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'Sleeknit.wsgi.application'
 
+
 # Database (decouple দিয়েই পড়া হচ্ছে, আলাদা dotenv লাগবে না)
 def _database_url():
     """DATABASE_URL, না থাকলে Vercel-Supabase এর POSTGRES_URL"""
@@ -98,9 +97,6 @@ DATABASES = {
 if _pooled:
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
     DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
-
-
-STATICFILES_STORAGE = STORAGES['staticfiles']['BACKEND']
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -131,7 +127,7 @@ CLOUDINARY_STORAGE = {
     'API_SECRET': config('CLOUDINARY_API_SECRET'),
 }
 
-# Django 5.1+ এ DEFAULT_FILE_STORAGE নেই, STORAGES ব্যবহার করতে হয়
+# Django 5.1+ এ DEFAULT_FILE_STORAGE / STATICFILES_STORAGE নেই, STORAGES ব্যবহার করতে হয়
 STORAGES = {
     'default': {
         'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage',
@@ -140,6 +136,9 @@ STORAGES = {
         'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
     },
 }
+
+# শুধু পুরনো প্যাকেজ কোডের জন্য শিম (STORAGES এর নিচেই থাকতে হবে)
+STATICFILES_STORAGE = STORAGES['staticfiles']['BACKEND']
 
 # Email
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
