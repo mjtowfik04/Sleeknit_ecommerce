@@ -173,7 +173,7 @@ class ProductImage(models.Model):
     
 class ProductSize(models.Model):
     SIZE_CHOICES = [
-        ("NULL","NULL")
+        ("NULL","NULL"),
         ("S", "Small"),
         ("M", "Medium"),
         ("L", "Large"),
