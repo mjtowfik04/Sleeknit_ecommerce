@@ -22,7 +22,7 @@ class CartItem(models.Model):
         Product, on_delete=models.CASCADE, related_name="cart_items"
     )
     size = models.ForeignKey(
-        ProductSize, on_delete=models.CASCADE, null=True, blank=True
+        ProductSize, on_delete=models.CASCADE, null=False, blank=False
     )
     quantity = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
