@@ -173,6 +173,7 @@ class ProductImage(models.Model):
     
 class ProductSize(models.Model):
     SIZE_CHOICES = [
+        ("NULL","NULL")
         ("S", "Small"),
         ("M", "Medium"),
         ("L", "Large"),
@@ -186,7 +187,7 @@ class ProductSize(models.Model):
     )
     size = models.CharField(
         max_length=10,
-        choices=SIZE_CHOICES
+        choices=SIZE_CHOICES,default='NULL'
     )
     value = models.CharField(max_length=50)
     class Meta:
