@@ -75,7 +75,7 @@ class OrderItem(models.Model):
         Product, on_delete=models.PROTECT, related_name="order_items"
     )
     product_name = models.CharField(max_length=200)
-    size = models.CharField(max_length=70)
+    size = models.CharField(max_length=70, blank=True, default="")
     price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField()
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)

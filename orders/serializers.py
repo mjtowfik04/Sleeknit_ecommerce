@@ -65,10 +65,14 @@ class OrderSerializer(serializers.ModelSerializer):
 
             price = product.final_price
             subtotal = price * item.quantity
+            # size থাকলে "size - value", না থাকলে খালি
+            size_text = (
+                f"{item.size.size} - {item.size.value}" if item.size else ""
+            )
             OrderItem.objects.create(
                 vendor_order=vendor_order, product=product,
                 product_name=product.name,
-                size=f"{item.size.size} - {item.size.value}",
+                size=size_text,
                 price=price, quantity=item.quantity, subtotal=subtotal,
             )
             vendor_order.subtotal += subtotal
