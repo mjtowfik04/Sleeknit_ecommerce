@@ -8,6 +8,7 @@ A REST API for an e-commerce platform built with Django and Django REST Framewor
 - JWT authentication (login, token refresh, logout with token blacklist)
 - Role-based users (customer, vendor, admin)
 - Product catalog with categories and size/stock management
+- Vendor-defined product attributes (Size, Color, Material, Storage, Weight or any custom name)
 - Cart, orders, payments, reviews and wishlist
 - Rate limiting (throttling) on sensitive endpoints
 - Auto-generated API docs (Swagger UI and ReDoc)
@@ -198,3 +199,43 @@ Exceeding a limit returns `429 Too Many Requests`.
 ## License
 
 This project is for educational purposes (Bdcalling Academy project). Add a license of your choice if you plan to distribute it.
+
+
+## Product Attributes (vendor-defined)
+
+Vendors can attach any number of `name: value` attributes to their products (e.g. Size, Color, Material, Storage, Weight, Warranty). The name is free text, so no code change is needed for new kinds of attribute.
+
+- `POST /products/` and `PATCH /products/{slug}/` accept `"attributes_input": [{"name": "Color", "value": "Red"}, ...]`. On update, sending the list replaces all attributes; omitting it leaves them unchanged.
+- `/product-attributes/` is a CRUD endpoint for adding/editing/removing a single attribute (vendor can only touch their own products).
+- `GET /attribute-suggestions/` returns default names plus names already used, for a dropdown/autocomplete.
+- Product responses include `attributes`. Duplicate `name + value` on one product (case-insensitive) is rejected.
+
+
+## Product Variants (Color / Storage / Size ... each with its own stock & price)
+
+A variant is one buyable combination, e.g. `Color: Black + Storage: 128GB`. Option names are free text (any vendor can use Size, Color, Storage, Material, Weight...). Each variant has its own `sku`, optional `price` (falls back to the product price; the product discount applies to it), `stock` and optional `image`.
+
+**Create/replace together with the product** (`POST /products/`, `PATCH /products/{slug}/`):
+
+```json
+"variants_input": [
+  {"options": {"Color": "Black", "Storage": "128GB"}, "stock": 5},
+  {"options": {"Color": "Black", "Storage": "256GB"}, "stock": 3, "price": "45000"}
+]
+```
+
+- On update the list is synced by `options`: existing combination -> updated, new -> created, missing -> deleted (or deactivated if it already has orders). Omit `variants_input` to leave variants untouched.
+- All variants of a product must use the same option names; a combination can't repeat (case-insensitive); max 5 options and 100 variants.
+- Single-variant CRUD: `/product-variants/` (`?product=<id>` to filter).
+- Product responses add `variants`, `option_groups` (for the Color/Size pickers), `has_variants`, `available_stock`, `in_stock`, `min_final_price`/`max_final_price`, `rating_average`, `rating_count`, `sold_count`, `brand`, `sku`.
+- **Cart:** for a product that has variants, `variant` is required (`POST /cart/items/ {"product": 1, "variant": 7, "quantity": 1}`). Products without variants keep working as before, including the legacy `size` flow.
+- **Orders:** stock is deducted from (and on cancel returned to) the chosen variant; order items store a snapshot (`variant`, `sku`, `variant_label`, `options`, price).
+
+## Storefront endpoints
+
+- `GET /products/` filters: `search`/`q`, `category` (slug, includes sub-categories), `brand` (comma separated), `store`, `min_price`, `max_price`, `in_stock=true`, `discount=true`, `option=Color:Black&option=Storage:128GB` (must match the same variant), `sort=newest|oldest|price-asc|price-desc|best-selling|rating|name`.
+- Pagination is opt-in: add `?page=1&page_size=12`; without it the response is a plain list as before.
+- `GET /products/flash-sale/`, `/products/new-arrivals/?days=30`, `/products/best-sellers/` (optional `?limit=`)
+- `GET /products/facets/` -> brands, option values and price range for the shop sidebar.
+- `GET /products/{slug}/rating-summary/` -> average, count and 5..1 star breakdown.
+- `GET /categories/` now includes `product_count` (own + direct sub-categories).

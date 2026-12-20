@@ -3,7 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 
-from products.models import Product
+from products.models import Product, ProductVariant
 from vendors.models import Store
 
 
@@ -76,6 +76,14 @@ class OrderItem(models.Model):
     )
     product_name = models.CharField(max_length=200)
     size = models.CharField(max_length=70, blank=True, default="")
+    # variant-এর স্ন্যাপশট: পরে variant বদলালে/মুছলেও অর্ডারের তথ্য ঠিক থাকে
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="order_items",
+    )
+    sku = models.CharField(max_length=80, blank=True, default="")
+    variant_label = models.CharField(max_length=255, blank=True, default="")
+    options = models.JSONField(default=dict, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField()
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)

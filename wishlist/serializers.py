@@ -28,7 +28,7 @@ class WishlistItemSerializer(serializers.ModelSerializer):
         ]
 
     def get_in_stock(self, obj) -> bool:
-        return obj.product.stock > 0
+        return obj.product.get_available_stock() > 0
 
     def validate_product(self, product):
         user = self.context["request"].user
