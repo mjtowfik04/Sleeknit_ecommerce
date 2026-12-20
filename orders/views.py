@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 from products.views import IsStoreOwnerOrReadOnly
-from products.models import Product
+from products.models import Product, ProductVariant
 from .models import Order, VendorOrder
 from .serializers import OrderSerializer, VendorOrderSerializer
 from products.paginations import DefaultPagination
@@ -20,9 +20,15 @@ NEXT = {
 
 def cancel_vendor_order(vendor_order):
     for item in vendor_order.items.all():  # stock ফেরত
-        Product.objects.filter(pk=item.product_id).update(
-            stock=F("stock") + item.quantity
-        )
+        if item.variant_id:
+            ProductVariant.objects.filter(pk=item.variant_id).update(
+                stock=F("stock") + item.quantity
+            )
+        elif not item.variant_label:
+            # variant-এর অর্ডার, কিন্তু variant মুছে গেছে -> প্রোডাক্টের stock বাড়ানো যাবে না
+            Product.objects.filter(pk=item.product_id).update(
+                stock=F("stock") + item.quantity
+            )
     vendor_order.status = "cancelled"
     vendor_order.save(update_fields=["status"])
 

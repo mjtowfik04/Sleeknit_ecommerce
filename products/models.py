@@ -5,6 +5,7 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from vendors.models import Store
 from decimal import Decimal, ROUND_HALF_UP
 from django.utils import timezone
+import uuid
 
 
 def unique_slug(obj, text, fallback):
@@ -58,6 +59,8 @@ class Product(models.Model):
         related_name="products"
     )
     name = models.CharField(max_length=200)
+    brand = models.CharField(max_length=100, blank=True, default="")
+    sku = models.CharField(max_length=60, blank=True, default="")
     category = models.ForeignKey(
         Category,
         on_delete=models.PROTECT,
@@ -120,9 +123,20 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sku"],
+                condition=~models.Q(sku=""),
+                name="unique_product_sku",
+            )
+        ]
+
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = unique_slug(self, f"{self.name} {self.category.name}", "product")
+        if not self.sku:
+            self.sku = f"SK-{uuid.uuid4().hex[:8].upper()}"
         super().save(*args, **kwargs)
 
     @property
@@ -134,24 +148,37 @@ class Product(models.Model):
             number = number.rstrip("0").rstrip(".")
         return f"{number} {self.weight_unit}"
 
-    @property
-    def final_price(self):
+    def apply_discount(self, base_price):
+        """base_price-এ প্রোডাক্টের চালু discount বসিয়ে দাম ফেরত দেয়"""
         if (
             self.has_discount
             and self.discount_percentage is not None
             and self.discount_percentage > 0
-            ):
-
+        ):
             if self.discount_expired_at and timezone.now() >= self.discount_expired_at:
-                return self.price
-
+                return base_price
             discount_amount = (
-                self.price * Decimal(self.discount_percentage)
+                base_price * Decimal(self.discount_percentage)
             ) / Decimal("100")
-            discounted = self.price - discount_amount
+            discounted = base_price - discount_amount
             return discounted.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return base_price
 
-        return self.price
+    @property
+    def final_price(self):
+        return self.apply_discount(self.price)
+
+    @property
+    def has_variants(self):
+        # prefetch করা থাকলে extra query হয় না
+        return len(self.variants.all()) > 0
+
+    def get_available_stock(self):
+        """variant থাকলে active variant-গুলোর স্টকের যোগফল, না থাকলে নিজের stock"""
+        variants = list(self.variants.all())
+        if variants:
+            return sum(v.stock for v in variants if v.is_active)
+        return self.stock
 
     def __str__(self):
         return self.name
@@ -194,3 +221,125 @@ class ProductSize(models.Model):
         unique_together = ("product", "size", "value")
     def __str__(self):
         return f"{self.product.name} - {self.size} "
+
+class ProductAttribute(models.Model):
+    """
+    ভেন্ডরের নিজের ইচ্ছামতো attribute: Size, Color, Material, Storage, Weight ...
+    name ফ্রি-টেক্সট, তাই নতুন ধরনের attribute-এর জন্য কোড/মাইগ্রেশন বদলাতে হয় না।
+    একই name-এ একাধিক value দেওয়া যায় (যেমন Color: Red, Color: Blue)।
+    """
+    SUGGESTED_NAMES = [
+        "Size", "Color", "Material", "Storage", "Weight",
+        "Brand", "Style", "Pattern", "Fit", "Capacity",
+    ]
+
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="attributes"
+    )
+    name = models.CharField(max_length=50)
+    value = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                models.functions.Lower("name"),
+                models.functions.Lower("value"),
+                "product",
+                name="unique_attribute_per_product",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.name = " ".join(self.name.split())
+        self.value = " ".join(self.value.split())
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.product.name} - {self.name}: {self.value}"
+
+
+def make_options_key(options):
+    """{"Color": "Black", "Storage": "128GB"} -> "|color=black|storage=128gb|"
+    বড়-ছোট হাতের অক্ষর ও অতিরিক্ত space উপেক্ষা করে, order-ও গুরুত্বহীন"""
+    parts = sorted(
+        f"{' '.join(str(n).split()).lower()}={' '.join(str(v).split()).lower()}"
+        for n, v in options.items()
+    )
+    return "|" + "|".join(parts) + "|"
+
+
+class ProductVariant(models.Model):
+    """
+    একটা কেনা যায় এমন সংমিশ্রণ: যেমন Color=Black + Storage=128GB।
+    নিজের SKU, (ঐচ্ছিক) নিজের দাম ও নিজের stock থাকে।
+    """
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="variants"
+    )
+    sku = models.CharField(max_length=80, unique=True, blank=True)
+    options = models.JSONField(default=dict)
+    options_key = models.CharField(max_length=500, editable=False)
+    price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text="খালি রাখলে প্রোডাক্টের দাম ব্যবহার হবে",
+    )
+    stock = models.PositiveIntegerField(default=0)
+    image = models.ForeignKey(
+        ProductImage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="variants",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["product", "options_key"],
+                name="unique_variant_options_per_product",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.options = {
+            " ".join(str(n).split()): " ".join(str(v).split())
+            for n, v in self.options.items()
+        }
+        self.options_key = make_options_key(self.options)
+        if not self.sku:
+            number = self.product.variants.count() + 1
+            sku = f"{self.product.sku}-{number}"
+            while ProductVariant.objects.filter(sku=sku).exists():
+                number += 1
+                sku = f"{self.product.sku}-{number}"
+            self.sku = sku
+        super().save(*args, **kwargs)
+
+    @property
+    def label(self):
+        return " / ".join(f"{n}: {v}" for n, v in self.options.items())
+
+    @property
+    def base_price(self):
+        return self.price if self.price is not None else self.product.price
+
+    @property
+    def final_price(self):
+        return self.product.apply_discount(self.base_price)
+
+    def __str__(self):
+        return f"{self.product.name} ({self.label})"

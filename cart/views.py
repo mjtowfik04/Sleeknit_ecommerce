@@ -10,8 +10,8 @@ from .serializer import CartItemSerializer, CartSerializer
 
 def items_queryset():
     return CartItem.objects.select_related(
-        "product", "product__store", "size"
-    ).prefetch_related("product__sizes")
+        "product", "product__store", "size", "variant"
+    ).prefetch_related("product__sizes", "product__variants")
 
 
 class CartView(RetrieveAPIView):

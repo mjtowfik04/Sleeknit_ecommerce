@@ -20,7 +20,7 @@ class WishlistViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
         # নিষ্ক্রিয় product বা দোকান list এ দেখাবে না
         queryset = WishlistItem.objects.filter(
             user=self.request.user
-        ).select_related("product")
+        ).select_related("product").prefetch_related("product__variants")
         if self.action == "list":
             queryset = queryset.filter(
                 product__status="approved",

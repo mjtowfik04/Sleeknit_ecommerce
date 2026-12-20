@@ -2,7 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from products.models import Product, ProductSize
+from products.models import Product, ProductSize, ProductVariant
 
 
 class Cart(models.Model):
@@ -24,6 +24,10 @@ class CartItem(models.Model):
     size = models.ForeignKey(
         ProductSize, on_delete=models.CASCADE, null=True, blank=True
     )
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="cart_items",
+    )
     quantity = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -35,8 +39,13 @@ class CartItem(models.Model):
                 name="unique_product_size_per_cart",
             ),
             models.UniqueConstraint(
+                fields=["cart", "product", "variant"],
+                condition=Q(variant__isnull=False),
+                name="unique_product_variant_per_cart",
+            ),
+            models.UniqueConstraint(
                 fields=["cart", "product"],
-                condition=Q(size__isnull=True),
+                condition=Q(size__isnull=True, variant__isnull=True),
                 name="unique_product_without_size_per_cart",
             ),
         ]
@@ -45,5 +54,11 @@ class CartItem(models.Model):
         return self.product.name
 
     @property
+    def unit_price(self):
+        if self.variant_id:
+            return self.variant.final_price
+        return self.product.final_price
+
+    @property
     def subtotal(self):
-        return self.product.final_price * self.quantity
+        return self.unit_price * self.quantity

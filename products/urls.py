@@ -1,3 +1,4 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from . import views
@@ -8,4 +9,9 @@ router.register("categories", views.CategoryViewSet, basename="category")
 router.register("product-images", views.ProductImageViewSet, basename="product-image")
 router.register("product-sizes", views.ProductSizeViewSet, basename="product-size")
 
-urlpatterns = router.urls
+router.register("product-variants", views.ProductVariantViewSet, basename="product-variant")
+router.register("product-attributes", views.ProductAttributeViewSet, basename="product-attribute")
+
+urlpatterns = [
+    path("attribute-suggestions/", views.AttributeSuggestionView.as_view(), name="attribute-suggestions"),
+] + router.urls
