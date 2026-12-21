@@ -7,10 +7,11 @@ class StoreSerializer(serializers.ModelSerializer):
     class Meta:
         model = Store
         fields = [
-            "id", "user", "business_name", "address",
+            "id", "business_name", "address",
             "logo", "nid", "status", "is_active", "created_at",
         ]
-        read_only_fields = ["id", "user", "status", "is_active", "created_at"]
+        # মালিকের user id পাবলিক response-এ নেই (admin serializer-এ আছে)
+        read_only_fields = ["id", "status", "is_active", "created_at"]
         # NID জমা দেওয়া যাবে, কিন্তু response এ দেখাবে না
         extra_kwargs = {"nid": {"write_only": True}}
 

@@ -9,6 +9,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from payments import gateway
 from products.models import Category, Product, ProductSize
 from users.models import User
 from vendors.models import Store
@@ -29,6 +30,8 @@ class SecurityFlowTests(TestCase):
         self.size = ProductSize.objects.create(product=self.product, size="M", value="40")
         self.c = self.client_for(self.user)
         self.v = self.client_for(self.vendor)
+        self.admin = User.objects.create_superuser("adm@x.com", "pw12345678", name="adm", user_name="adm")
+        self.adm = self.client_for(self.admin)
 
     def client_for(self, user):
         client = APIClient()
@@ -37,7 +40,7 @@ class SecurityFlowTests(TestCase):
 
     def order(self):
         self.c.post("/cart/items/", {"product": self.product.id, "size": self.size.id, "quantity": 2}, format="json")
-        data = self.c.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d"}, format="json").data
+        data = self.c.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d", "district": "Dhaka"}, format="json").data
         return Order.objects.get(pk=data["id"])
 
     def start(self, order, method="sslcommerz"):
@@ -45,13 +48,23 @@ class SecurityFlowTests(TestCase):
             return self.c.post("/payments/start/", {"order": order.id, "method": method}, format="json").data
 
     def pay(self, tran_id):
-        result = {"status": "VALID", "tran_id": tran_id, "currency_type": "BDT", "amount": "200.00"}
+        result = {"status": "VALID", "tran_id": tran_id, "currency_type": "BDT", "amount": "280.00"}
+        body = {"tran_id": tran_id, "val_id": "1", "verify_key": "tran_id,val_id"}
+        body["verify_sign"] = gateway.compute_signature(body, "y")
         with patch("payments.gateway.validate", return_value=result):
-            return APIClient().post("/payments/success/", {"tran_id": tran_id, "val_id": "1"})
+            return APIClient().post("/payments/success/", body)
 
     def set_status(self, order, value):
+        """Vendor নিজের ধাপগুলো (processing/shipped) করে; confirm/deliver/cancel করে Admin"""
         part = order.vendor_orders.get()
-        return self.v.post(f"/vendor-orders/{part.id}/set_status/", {"status": value}, format="json")
+        body = {"status": value}
+        if value == "shipped":
+            body["tracking_number"] = "TRK-1"
+        if value == "cancelled":
+            body["reason"] = "test"
+        if value in ("processing", "shipped"):
+            return self.v.patch(f"/vendor/shipments/{part.id}/status/", body, format="json")
+        return self.adm.patch(f"/admin-api/shipments/{part.id}/status/", body, format="json")
 
     def test_no_double_payment(self):
         order = self.order()
@@ -62,22 +75,25 @@ class SecurityFlowTests(TestCase):
         self.pay(first["transaction_id"])
         self.pay(second["transaction_id"])
         self.assertEqual(order.payments.filter(status="success").count(), 1)
-        self.assertEqual(order.payments.get(status="refund_due").refund_amount, 200)
+        self.assertEqual(order.payments.get(status="refund_due").refund_amount, 280)
 
     def test_unpaid_blocked_and_paid_cancel_records_refund(self):
         order = self.order()
-        self.assertEqual(self.set_status(order, "accepted").status_code, 400)
+        self.assertEqual(self.set_status(order, "confirmed").status_code, 400)  # টাকা আসেনি
         self.pay(self.start(order)["transaction_id"])
-        self.assertEqual(self.set_status(order, "accepted").status_code, 200)
-        self.set_status(order, "cancelled")
-        self.assertEqual(order.payments.get().refund_amount, 200)
+        self.assertEqual(self.set_status(order, "confirmed").status_code, 200)
+        self.assertEqual(self.set_status(order, "cancelled").status_code, 200)
+        # পণ্য ২০০ + এই Shipment-এর ডেলিভারি ৮০, দুটোই ফেরতযোগ্য
+        self.assertEqual(order.payments.get().refund_amount, 280)
 
     def test_cod_delivered_is_paid(self):
         order = self.order()
         self.start(order, "cod")
-        for value in ["accepted", "processing", "shipped", "delivered"]:
-            self.assertEqual(self.set_status(order, value).status_code, 200)
+        for value in ["confirmed", "processing", "shipped", "delivered"]:
+            self.assertEqual(self.set_status(order, value).status_code, 200, value)
         self.assertEqual(order.payments.get().status, "success")
+        order.refresh_from_db()
+        self.assertEqual(order.status, "delivered")
 
     def test_unpaid_orders_cancelled_and_stock_restored(self):
         order = self.order()

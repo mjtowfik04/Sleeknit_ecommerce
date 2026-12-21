@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -21,6 +21,7 @@ def client_for(user=None):
     return client
 
 
+@override_settings(PRODUCT_APPROVAL_REQUIRED=False)
 class Base(TestCase):
     def setUp(self):
         cache.clear()
@@ -140,7 +141,7 @@ class VariantSyncTests(Base):
         product = self.make_phone()
         sold = self.variant(product, "Black", "128GB")
         self.b.post("/cart/items/", {"product": product.id, "variant": sold.id, "quantity": 1}, format="json")
-        self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d"}, format="json")
+        self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d", "district": "Dhaka"}, format="json")
         self.v.patch(f"/products/{product.slug}/", {"variants_input": [
             {"options": {"Color": "Blue", "Storage": "128GB"}, "stock": 2}]}, format="json")
         sold.refresh_from_db()
@@ -181,9 +182,9 @@ class VariantCrudTests(Base):
     def test_other_vendor_forbidden(self):
         res = self.o.post("/product-variants/", {"product": self.product.id,
             "options": {"Color": "Red", "Storage": "128GB"}, "stock": 1}, format="json")
-        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.status_code, 404)  # অন্যের পণ্য: নীতি অনুযায়ী 404
         variant_id = self.variant(self.product, "Black", "128GB").id
-        self.assertEqual(self.o.patch(f"/product-variants/{variant_id}/", {"stock": 0}, format="json").status_code, 403)
+        self.assertEqual(self.o.patch(f"/product-variants/{variant_id}/", {"stock": 0}, format="json").status_code, 404)
 
     def test_cannot_move_variant_to_another_product(self):
         mine = Product.objects.create(store=self.store, name="Z", category=self.phones, description="d", price=1)
@@ -194,7 +195,7 @@ class VariantCrudTests(Base):
     def test_delete_unsold_removes_sold_deactivates(self):
         sold = self.variant(self.product, "Black", "128GB")
         self.b.post("/cart/items/", {"product": self.product.id, "variant": sold.id}, format="json")
-        self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d"}, format="json")
+        self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d", "district": "Dhaka"}, format="json")
         unsold = self.variant(self.product, "Blue", "128GB")
         self.assertEqual(self.v.delete(f"/product-variants/{unsold.id}/").status_code, 204)
         self.assertEqual(self.v.delete(f"/product-variants/{sold.id}/").status_code, 204)
@@ -217,7 +218,7 @@ class CartAndOrderTests(Base):
         return self.b.post("/cart/items/", {"product": self.product.id, **body}, format="json")
 
     def order(self):
-        return self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d"}, format="json")
+        return self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d", "district": "Dhaka"}, format="json")
 
     def test_variant_required(self):
         res = self.add(quantity=1)
@@ -266,7 +267,7 @@ class CartAndOrderTests(Base):
         self.product.refresh_from_db()
         self.assertEqual(self.black256.stock, 1)
         self.assertEqual(self.product.stock, 0)  # প্রোডাক্টের নিজের stock ছোঁয়া হয়নি
-        self.assertEqual(res.data["total_amount"], "90000.00")
+        self.assertEqual(res.data["total_amount"], "90080.00")  # ৯০০০০ + ৳80 ডেলিভারি
 
     def test_order_fails_when_stock_gone_and_rolls_back(self):
         self.add(variant=self.black256.id, quantity=3)
@@ -360,7 +361,7 @@ class CatalogTests(Base):
     def test_sold_count_best_sellers_exclude_cancelled(self):
         self.assertEqual(self.b.post("/cart/items/", {"product": self.mug.id}, format="json").status_code, 400)  # stock ০
         self.b.post("/cart/items/", {"product": self.tee.id, "quantity": 4}, format="json")
-        res = self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d"}, format="json")
+        res = self.b.post("/orders/", {"full_name": "a", "phone": "01712345678", "address": "d", "district": "Dhaka"}, format="json")
         self.assertEqual(res.status_code, 201, res.data)
         self.assertEqual(self.names("/products/best-sellers/"), ["Cotton Tee"])
         self.assertEqual(self.anon.get(f"/products/{self.tee.slug}/").data["sold_count"], 4)

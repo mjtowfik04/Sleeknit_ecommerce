@@ -1,4 +1,4 @@
-
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 
@@ -9,4 +9,7 @@ class IsReviewOwnerOrReadOnly(BasePermission):
         if request.method in SAFE_METHODS:
             return True
 
-        return obj.user == request.user
+        if obj.user != request.user:
+            raise NotFound()  # queryset আগেই আটকায়; এটা দ্বিতীয় প্রতিরক্ষা
+
+        return True

@@ -6,8 +6,9 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 from django.db.models import Q
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import (
-    SAFE_METHODS, BasePermission, IsAuthenticatedOrReadOnly,
+    SAFE_METHODS, BasePermission, IsAuthenticated, IsAuthenticatedOrReadOnly,
 )
 from rest_framework.viewsets import ModelViewSet
 
@@ -15,16 +16,36 @@ from .models import Store
 from .serializers import AdminStoreSerializer, StoreSerializer
 
 
+class IsVendor(BasePermission):
+    """দোকান খোলার যোগ্যতা: শুধু vendor role (customer/admin না)"""
+    message = "শুধু vendor অ্যাকাউন্ট দোকান খুলতে পারে।"
+
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.role == "vendor"
+
+
 class IsOwnerOrReadOnly(BasePermission):
     def has_object_permission(self, request, view, obj):
-        return request.method in SAFE_METHODS or obj.user == request.user
+        if request.method in SAFE_METHODS:
+            return True
+        if obj.user != request.user:
+            raise NotFound()  # queryset আগেই আটকায়; এটা দ্বিতীয় প্রতিরক্ষা (নীতি: products/views.py owner_scope)
+        return True
 
 
 class StoreViewSet(ModelViewSet):
     serializer_class = StoreSerializer
     permission_classes = [IsAuthenticatedOrReadOnly, IsOwnerOrReadOnly]
 
+    def get_permissions(self):
+        if self.action == "create":
+            return [IsAuthenticated(), IsVendor()]
+        return super().get_permissions()
+
     def get_queryset(self):
+        if self.request.method not in SAFE_METHODS:
+            # লেখার request-এ শুধু নিজের দোকান; অন্যেরটা (প্রকাশিত হলেও) 404
+            return Store.objects.filter(user=self.request.user)
         # সবাই active দোকান দেখবে, মালিক নিজেরটা সবসময় দেখবে
         q = Q(is_active=True)
         if self.request.user.is_authenticated:

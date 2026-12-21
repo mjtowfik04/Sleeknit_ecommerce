@@ -63,3 +63,37 @@ class EmailOTP(models.Model):
 
     def __str__(self):
         return f"OTP - {self.user.email}"
+
+
+class Address(models.Model):
+    """ক্রেতার সংরক্ষিত ডেলিভারি ঠিকানা (প্রতি ইউজারে সর্বোচ্চ ১০টি, একটাই default)"""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="addresses",
+    )
+    label = models.CharField(max_length=50, blank=True, default="")
+    full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20)
+    address_line = models.TextField()
+    city = models.CharField(max_length=100)
+    district = models.CharField(max_length=100, blank=True, default="")
+    postal_code = models.CharField(max_length=10, blank=True, default="")
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_default", "-created_at", "-id"]
+        verbose_name_plural = "addresses"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(is_default=True),
+                name="one_default_address_per_user",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} - {self.label or self.city}"
+

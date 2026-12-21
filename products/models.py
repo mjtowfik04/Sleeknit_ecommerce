@@ -118,6 +118,8 @@ class Product(models.Model):
         choices=Status.choices,
         default=Status.APPROVED
     )
+    # admin reject করলে কারণ এখানে থাকে (ভেন্ডর দেখে ঠিক করতে পারে); approve/resubmit হলে খালি হয়
+    rejection_reason = models.TextField(blank=True, default="")
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -200,7 +202,6 @@ class ProductImage(models.Model):
     
 class ProductSize(models.Model):
     SIZE_CHOICES = [
-        ("NULL","NULL"),
         ("S", "Small"),
         ("M", "Medium"),
         ("L", "Large"),
@@ -214,7 +215,7 @@ class ProductSize(models.Model):
     )
     size = models.CharField(
         max_length=10,
-        choices=SIZE_CHOICES,default='NULL'
+        choices=SIZE_CHOICES, blank=True, default=""
     )
     value = models.CharField(max_length=50)
     class Meta:

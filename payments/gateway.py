@@ -1,4 +1,7 @@
 """SSLCommerz v4 API"""
+import hashlib
+import hmac
+
 import requests
 from django.conf import settings
 
@@ -62,3 +65,28 @@ def create_session(payment, user):
 def validate(val_id):
     params = {**_credentials(), "val_id": val_id, "format": "json"}
     return _call("GET", "/validator/api/validationserverAPI.php", params=params)
+
+
+def _md5(value):
+    # SSLCommerz এর নিজের নিয়ম MD5 (শুধু IPN signature এর জন্য, পাসওয়ার্ড হ্যাশিং না)
+    return hashlib.md5(value.encode()).hexdigest()  # noqa: S324
+
+
+def compute_signature(data, store_password):
+    """verify_key এ নাম দেওয়া field + md5(store_passwd), key অনুযায়ী sort করে md5"""
+    keys = [k.strip() for k in str(data.get("verify_key", "")).split(",") if k.strip()]
+    fields = {k: str(data.get(k, "")) for k in keys}
+    fields["store_passwd"] = _md5(store_password)
+    joined = "&".join(f"{k}={fields[k]}" for k in sorted(fields))
+    return _md5(joined)
+
+
+def verify_signature(data):
+    """callback এর verify_sign মেলে কিনা। না থাকলে বা না মিললে False।"""
+    sign = str(data.get("verify_sign", ""))
+    if not sign or not data.get("verify_key"):
+        return False
+    if not settings.SSLCOMMERZ_STORE_PASSWORD:
+        return False
+    expected = compute_signature(data, settings.SSLCOMMERZ_STORE_PASSWORD)
+    return hmac.compare_digest(sign.lower(), expected)

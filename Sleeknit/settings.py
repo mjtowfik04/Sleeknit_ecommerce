@@ -38,10 +38,13 @@ INSTALLED_APPS = [
     'payments',
     'reviews',
     'wishlist',
+    'auditlog',
+    'delivery',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'Sleeknit.middleware.AdminAccessMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -94,6 +97,16 @@ DATABASES = {
         ssl_require=not DEBUG,
     )
 }
+
+DATABASES['default']['CONN_HEALTH_CHECKS'] = True
+DATABASES['default'].setdefault('OPTIONS', {}).update({
+    'connect_timeout': 10,
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 5,
+})
+
 if _pooled:
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
     DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
@@ -154,37 +167,73 @@ REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'Sleeknit.exceptions.handler',
     'NUM_PROXIES': config('NUM_PROXIES', default=None, cast=lambda v: int(v) if v else None),
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'users.authentication.CookieJWTAuthentication',
     ],
     'DEFAULT_THROTTLE_CLASSES': [
-        'rest_framework.throttling.AnonRateThrottle',
-        'rest_framework.throttling.UserRateThrottle',
+        'Sleeknit.throttling.AnonThrottle',
+        'Sleeknit.throttling.UserThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '20/minute',
-        'user': '60/minute',
+        'anon': config('THROTTLE_ANON', default='20/minute'),
+        'user': config('THROTTLE_USER', default='60/minute'),
+        'catalog_anon': config('THROTTLE_CATALOG_ANON', default='120/minute'),
         'login': '5/minute',
         'register': '5/minute',
         'otp': '5/minute',
         'refresh': '10/minute',
+        'password': '5/minute',
+        'coupon': '20/minute',
+        'track': '10/minute',
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
+
+# Backend ডক ও Django admin: প্রোডাকশনে সার্ভার লেভেলেই সীমিত (Next.js proxy এর ওপর নির্ভর না করে)
+API_DOCS_ENABLED = DEBUG or config('API_DOCS_ENABLED', default=False, cast=bool)
+DJANGO_ADMIN_PATH = config('DJANGO_ADMIN_PATH', default='admin/')
+ADMIN_ALLOWED_IPS = config('ADMIN_ALLOWED_IPS', default='', cast=Csv())
+# ভেন্ডরের নতুন পণ্য admin approve না করা পর্যন্ত লাইভ হবে না
+PRODUCT_APPROVAL_REQUIRED = config('PRODUCT_APPROVAL_REQUIRED', default=True, cast=bool)
+# Next.js server থেকে আসা বিশ্বাসযোগ্য request এর শেয়ার্ড secret (খালি = বন্ধ)
+SSR_API_KEY = config('SSR_API_KEY', default='')
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Sleeknit E-commerce',
     'DESCRIPTION': 'Bdcalling academy project',
     'VERSION': '1.0.0',
+    # DEBUG এর বাইরে শুধু লগইন করা staff (Django admin session) schema দেখতে পারবে
+    'SERVE_PERMISSIONS': (
+        ['rest_framework.permissions.AllowAny'] if DEBUG
+        else ['rest_framework.permissions.IsAdminUser']
+    ),
+    'SERVE_AUTHENTICATION': (
+        None if DEBUG else ['rest_framework.authentication.SessionAuthentication']
+    ),
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'UPDATE_LAST_LOGIN': True,
     'AUTH_HEADER_TYPES': ('Bearer', 'JWT'),
 }
+
+# পাসওয়ার্ড রিসেট লিংক ১ ঘণ্টা বৈধ
+PASSWORD_RESET_TIMEOUT = 3600
+
+# কুকি সেশন
+AUTH_COOKIE_ACCESS = 'sk_access'
+AUTH_COOKIE_REFRESH = 'sk_refresh'
+AUTH_COOKIE_SECURE = not DEBUG
+AUTH_COOKIE_SAMESITE = config('AUTH_COOKIE_SAMESITE', default='Lax')
+AUTH_COOKIE_DOMAIN = config('AUTH_COOKIE_DOMAIN', default='')
+# পুরনো ফ্রন্টএন্ড মাইগ্রেশনের সময়ই শুধু True; শেষে False (টোকেন JS-এ যাবে না)
+AUTH_RETURN_TOKENS_IN_BODY = config('AUTH_RETURN_TOKENS_IN_BODY', default=False, cast=bool)
+CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
+CSRF_COOKIE_HTTPONLY = False  # double-submit এ JS/BFF কে পড়তে হয়
+CORS_ALLOW_CREDENTIALS = config('CORS_ALLOW_CREDENTIALS', default=True, cast=bool)
 
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())

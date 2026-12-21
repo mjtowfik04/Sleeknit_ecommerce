@@ -3,23 +3,32 @@ from django.contrib.auth.models import update_last_login
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
+from django.conf import settings
+from django.db.models import Q
+from django.middleware.csrf import get_token
 from rest_framework import generics, permissions, serializers, status
 from rest_framework.response import Response
+from rest_framework.viewsets import ModelViewSet
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from products.paginations import DefaultPagination
-from .models import User, EmailOTP
+from .authentication import clear_auth_cookies, enforce_csrf, set_auth_cookies
+from .models import Address, EmailOTP, User
 from .serializer import (
     UserRegistrationSerializer,
     UserSerializer,
     LoginSerializer,
     VerifyOTPSerializer,
+    AddressSerializer,
+    ForgotPasswordSerializer,
+    PasswordChangeSerializer,
+    ResetPasswordSerializer,
 )
-from .utils import generate_and_send_otp
+from .utils import generate_and_send_otp, revoke_all_sessions, send_password_reset_email
 
 
 # Registration
@@ -51,6 +60,7 @@ class UserRegistrationView(generics.CreateAPIView):
 # Login
 class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # পুরনো/মেয়াদোত্তীর্ণ কুকি লগইন আটকাবে না
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
@@ -65,28 +75,60 @@ class LoginView(APIView):
         refresh = RefreshToken.for_user(user)
         update_last_login(None, user)
 
-        return Response(
-            {
-                "message": "Login successful",
-                "user": {
-                    "id": user.id,
-                    "name": user.name,
-                    "email": user.email,
-                    "role": user.role,
-                },
-                "refresh": str(refresh),
-                "access": str(refresh.access_token),
+        body = {
+            "message": "Login successful",
+            "user": {
+                "id": user.id,
+                "name": user.name,
+                "email": user.email,
+                "role": user.role,
             },
-            status=status.HTTP_200_OK,
-        )
+        }
+        if settings.AUTH_RETURN_TOKENS_IN_BODY:
+            body.update(refresh=str(refresh), access=str(refresh.access_token))
+        response = Response(body, status=status.HTTP_200_OK)
+        set_auth_cookies(response, str(refresh.access_token), str(refresh))
+        get_token(request)  # csrftoken কুকি সেট হবে
+        return response
+
+
+class CSRFTokenView(APIView):
+    """ফ্রন্টএন্ড/BFF লগইনের আগে csrftoken কুকি পাওয়ার জন্য"""
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        get_token(request)
+        return Response({"message": "CSRF cookie set"})
 
 
 # User List (শুধু admin)
 class UserListView(generics.ListAPIView):
-    queryset = User.objects.all().order_by("id")
+    """?search= (name/email/user_name/phone), ?role=, ?is_active=, ?is_staff=, ?ordering="""
     serializer_class = UserSerializer
     permission_classes = [permissions.IsAdminUser]
     pagination_class = DefaultPagination
+    ORDERING = {"id", "name", "email", "last_login"}
+
+    def get_queryset(self):
+        queryset = User.objects.all()
+        params = self.request.query_params
+        if params.get("role") in {r for r, _ in User.ROLE_CHOICES}:
+            queryset = queryset.filter(role=params["role"])
+        for flag in ("is_active", "is_staff"):
+            value = params.get(flag, "").lower()
+            if value in ("true", "1", "false", "0"):
+                queryset = queryset.filter(**{flag: value in ("true", "1")})
+        search = (params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search) | Q(email__icontains=search)
+                | Q(user_name__icontains=search) | Q(phone__icontains=search)
+            )
+        ordering = params.get("ordering", "id")
+        if ordering.lstrip("-") not in self.ORDERING:
+            ordering = "id"
+        return queryset.order_by(ordering, "id")
 
 
 # একজন user দেখা, update, delete (শুধু admin)
@@ -118,8 +160,33 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 # Refresh Token (simplejwt এর নিজের view, rotation ও blacklist সামলায়)
 class RefreshTokenView(TokenRefreshView):
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # access কুকি মেয়াদোত্তীর্ণ হলেও refresh চলবে
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "refresh"
+
+    def post(self, request, *args, **kwargs):
+        body_token = request.data.get("refresh")
+        cookie_token = request.COOKIES.get(settings.AUTH_COOKIE_REFRESH)
+        use_cookie = not body_token and bool(cookie_token)
+        if use_cookie:
+            enforce_csrf(request)  # কুকি দিয়ে হলে CSRF বাধ্যতামূলক
+        serializer = self.get_serializer(
+            data={"refresh": body_token or cookie_token or ""}
+        )
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError as error:
+            raise InvalidToken(error.args[0])
+        data = serializer.validated_data
+        if not use_cookie:  # পুরনো (body) ক্লায়েন্ট
+            return Response(data, status=status.HTTP_200_OK)
+
+        body = {"message": "Token refreshed"}
+        if settings.AUTH_RETURN_TOKENS_IN_BODY:
+            body.update(data)
+        response = Response(body, status=status.HTTP_200_OK)
+        set_auth_cookies(response, data.get("access"), data.get("refresh"))
+        return response
 
 
 # Logout
@@ -127,7 +194,10 @@ class LogoutView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        refresh_token = request.data.get("refresh")
+        refresh_token = (
+            request.data.get("refresh")
+            or request.COOKIES.get(settings.AUTH_COOKIE_REFRESH)
+        )
 
         if not refresh_token:
             return Response(
@@ -147,10 +217,12 @@ class LogoutView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        return Response(
+        response = Response(
             {"message": "Logout successful"},
             status=status.HTTP_200_OK,
         )
+        clear_auth_cookies(response)
+        return response
 
 
 # Verify OTP
@@ -239,3 +311,127 @@ class ResendOTPView(APIView):
             {"message": "If the account is unverified, a new OTP has been sent."},
             status=status.HTTP_200_OK,
         )
+
+
+# Address CRUD (শুধু নিজের)
+class AddressViewSet(ModelViewSet):
+    serializer_class = AddressSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = None
+    MAX_ADDRESSES = 10
+
+    def get_queryset(self):
+        return Address.objects.filter(user=self.request.user)
+
+    @staticmethod
+    def make_only_default(address):
+        Address.objects.filter(user=address.user, is_default=True).exclude(
+            pk=address.pk
+        ).update(is_default=False)
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        user = self.request.user
+        User.objects.select_for_update().get(pk=user.pk)  # একসাথে অনেক request এ সীমা এড়ানো ঠেকায়
+        existing = Address.objects.filter(user=user)
+        if existing.count() >= self.MAX_ADDRESSES:
+            raise serializers.ValidationError(
+                f"সর্বোচ্চ {self.MAX_ADDRESSES}টি ঠিকানা রাখা যাবে।"
+            )
+        wants_default = serializer.validated_data.get("is_default", False)
+        if wants_default:  # unique constraint এড়াতে আগে পুরনো default নামাই
+            existing.filter(is_default=True).update(is_default=False)
+        serializer.save(user=user, is_default=wants_default or not existing.exists())
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        user = self.request.user
+        if serializer.validated_data.get("is_default"):
+            Address.objects.filter(user=user, is_default=True).exclude(
+                pk=serializer.instance.pk
+            ).update(is_default=False)
+        address = serializer.save()
+        if not Address.objects.filter(user=user, is_default=True).exists():
+            address.is_default = True  # সবসময় একটা default থাকবে
+            address.save(update_fields=["is_default"])
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        was_default = instance.is_default
+        user = instance.user
+        instance.delete()
+        if was_default:
+            nxt = Address.objects.filter(user=user).order_by("-created_at", "-id").first()
+            if nxt:
+                nxt.is_default = True
+                nxt.save(update_fields=["is_default"])
+
+
+# Password change (লগইন করা অবস্থায়)
+class PasswordChangeView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password"
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = PasswordChangeSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        revoke_all_sessions(user)  # অন্য সব ডিভাইসের refresh token বাতিল
+
+        # এই ডিভাইসের জন্য নতুন session
+        refresh = RefreshToken.for_user(user)
+        body = {"message": "Password changed"}
+        if settings.AUTH_RETURN_TOKENS_IN_BODY:
+            body.update(refresh=str(refresh), access=str(refresh.access_token))
+        response = Response(body, status=status.HTTP_200_OK)
+        set_auth_cookies(response, str(refresh.access_token), str(refresh))
+        return response
+
+
+# Forgot password (সবসময় একই উত্তর, account আছে কিনা বোঝা যাবে না)
+class ForgotPasswordView(APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password"
+
+    def post(self, request):
+        serializer = ForgotPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(
+            email__iexact=serializer.validated_data["email"], is_active=True
+        ).first()
+        if user:
+            send_password_reset_email(user)
+        return Response(
+            {"message": "If an account exists, a reset link has been sent."},
+            status=status.HTTP_200_OK,
+        )
+
+
+# Reset password (ইমেইলের uid + token দিয়ে, একবারই চলে)
+class ResetPasswordView(APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password"
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.validated_data["user"]
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        revoke_all_sessions(user)
+        return Response(
+            {"message": "Password reset successful. You can login now."},
+            status=status.HTTP_200_OK,
+        )
+

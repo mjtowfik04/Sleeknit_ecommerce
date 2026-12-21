@@ -98,8 +98,14 @@ class PaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         )
 
 
-def confirm_payment(tran_id, val_id):
-    """SSLCommerz থেকে যাচাই করার পরই payment success হবে"""
+def confirm_payment(tran_id, val_id, callback_data=None):
+    """SSLCommerz থেকে যাচাই করার পরই payment success হবে
+
+    ধাপ: ১) callback এর verify_sign মেলানো ২) val_id দিয়ে SSLCommerz Validation API
+    ৩) tran_id / currency / amount মেলানো। browser redirect একা কখনো যথেষ্ট না।
+    """
+    if not gateway.verify_signature(callback_data or {}):
+        return None
     payment = Payment.objects.filter(
         transaction_id=tran_id, method=Payment.Method.SSLCOMMERZ
     ).first()
@@ -144,9 +150,7 @@ def confirm_payment(tran_id, val_id):
             order.payments.filter(
                 method=Payment.Method.COD, status=Payment.Status.PENDING
             ).update(status=Payment.Status.FAILED)
-            if order.status == Order.Status.PENDING:
-                order.status = Order.Status.CONFIRMED
-                order.save(update_fields=["status"])
+            # Order/Shipment CONFIRMED করে Admin (টাকা এসেছে কিনা সে যাচাই করেই)
         payment.save(update_fields=["status", "refund_amount"])
     return payment
 
@@ -171,7 +175,8 @@ class IPNView(CallbackView):
     def post(self, request):
         try:
             payment = confirm_payment(
-                request.data.get("tran_id"), request.data.get("val_id")
+                request.data.get("tran_id"), request.data.get("val_id"),
+                request.data,
             )
         except gateway.GatewayError as error:
             return Response({"error": str(error)}, status=status.HTTP_502_BAD_GATEWAY)

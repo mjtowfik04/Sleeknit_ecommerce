@@ -1,0 +1,91 @@
+"""কুপন ও ডেলিভারি ফি — সব হিসাব server-এ, ক্লায়েন্টের পাঠানো কোনো সংখ্যা বিশ্বাস করা হয় না।"""
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db.models import F
+from django.utils import timezone
+
+from .models import Coupon, CouponRedemption
+
+CENT = Decimal("0.01")
+
+
+class CouponError(Exception):
+    pass
+
+
+def money(value):
+    return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def validate_coupon(code, user, subtotal, lock=False):
+    """(coupon, discount) ফেরত দেয়, নইলে CouponError। lock=True হলে row lock (order তৈরির সময়)"""
+    code = (code or "").strip().upper()
+    if not code:
+        raise CouponError("কুপন কোড দিন।")
+    queryset = Coupon.objects.select_for_update() if lock else Coupon.objects
+    coupon = queryset.filter(code=code).first()
+    # অজানা কোড ও নিষ্ক্রিয় কোডের একই উত্তর: কোড অনুমান করে খোঁজা কঠিন
+    if not coupon or not coupon.is_active:
+        raise CouponError("এই কুপন ব্যবহার করা যাবে না।")
+
+    now = timezone.now()
+    if coupon.starts_at and now < coupon.starts_at:
+        raise CouponError("এই কুপন এখনো চালু হয়নি।")
+    if coupon.expires_at and now >= coupon.expires_at:
+        raise CouponError("এই কুপনের মেয়াদ শেষ।")
+    if coupon.usage_limit is not None and coupon.used_count >= coupon.usage_limit:
+        raise CouponError("এই কুপনের ব্যবহারের সীমা শেষ।")
+    used_by_user = CouponRedemption.objects.filter(
+        coupon=coupon, user=user, released=False
+    ).count()
+    if used_by_user >= coupon.per_user_limit:
+        raise CouponError("আপনি এই কুপন আগেই ব্যবহার করেছেন।")
+    if subtotal <= 0:
+        raise CouponError("cart খালি।")
+    if subtotal < coupon.min_order_amount:
+        raise CouponError(f"কুপনের জন্য ন্যূনতম অর্ডার {coupon.min_order_amount} টাকা।")
+
+    if coupon.discount_type == Coupon.Type.PERCENT:
+        discount = money(subtotal * min(coupon.value, Decimal("100")) / Decimal("100"))
+        if coupon.max_discount is not None:
+            discount = min(discount, coupon.max_discount)
+    else:
+        discount = money(coupon.value)
+    discount = min(discount, subtotal)  # মোট কখনো ঋণাত্মক হবে না
+    if discount <= 0:
+        raise CouponError("এই কুপনে কোনো ছাড় পাওয়া যাচ্ছে না।")
+    return coupon, discount
+
+
+def allocate(total, weights):
+    """total-কে weights-এর অনুপাতে ভাগ করে। শেষ ভাগে বাকিটা যায়, তাই যোগফল হুবহু total
+    (রাউন্ডিংয়ে এক পয়সাও জমে না বা হারায় না)। কোনো ভাগ তার সীমার বেশি হয় না।"""
+    total = Decimal(total)
+    weight_sum = sum(weights)
+    if total <= 0 or weight_sum <= 0:
+        return [Decimal("0.00")] * len(weights)
+    shares, used = [], Decimal("0.00")
+    for index, weight in enumerate(weights):
+        if index == len(weights) - 1:
+            share = total - used
+        else:
+            share = money(total * weight / weight_sum)
+        share = min(max(share, Decimal("0.00")), total - used)
+        shares.append(share)
+        used += share
+    return shares
+
+
+def release_coupon(order):
+    """order cancel হলে কুপনের ব্যবহার ফেরত (per-user ও মোট সীমা দুটোই)"""
+    redemption = (
+        CouponRedemption.objects.select_for_update()
+        .filter(order=order, released=False).first()
+    )
+    if not redemption:
+        return
+    redemption.released = True
+    redemption.save(update_fields=["released"])
+    Coupon.objects.filter(pk=redemption.coupon_id, used_count__gt=0).update(
+        used_count=F("used_count") - 1
+    )

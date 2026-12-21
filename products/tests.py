@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from users.models import User
@@ -6,6 +6,7 @@ from vendors.models import Store
 from .models import Category, Product
 
 
+@override_settings(PRODUCT_APPROVAL_REQUIRED=False)
 class SlugUrlTests(TestCase):
     def setUp(self):
         user = User.objects.create_user("v@x.com", "pw12345678", name="v", user_name="v")
@@ -35,6 +36,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .models import ProductAttribute
 
 
+@override_settings(PRODUCT_APPROVAL_REQUIRED=False)
 class ProductAttributeTests(TestCase):
     def setUp(self):
         self.vendor = User.objects.create_user("v2@x.com", "pw12345678", name="v2", user_name="v2")
@@ -96,7 +98,7 @@ class ProductAttributeTests(TestCase):
     def test_other_vendor_cannot_add(self):
         res = self.o.post("/product-attributes/",
                           {"product": self.product.id, "name": "Color", "value": "Red"}, format="json")
-        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.status_code, 404)  # অন্যের পণ্য: নীতি অনুযায়ী 404
 
     def test_blank_rejected(self):
         res = self.v.post("/product-attributes/",

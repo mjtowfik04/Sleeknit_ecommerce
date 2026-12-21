@@ -4,8 +4,8 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from orders import services
 from orders.models import Order
-from orders.views import cancel_vendor_order
 
 
 class Command(BaseCommand):
@@ -28,10 +28,10 @@ class Command(BaseCommand):
                 )
                 if order.status != "pending" or paid_or_cod.exists():
                     continue
-                for part in order.vendor_orders.exclude(status="cancelled"):
-                    cancel_vendor_order(part)
-                order.status = "cancelled"
-                order.save(update_fields=["status"])
-                order.payments.filter(status="pending").update(status="failed")
+                services.cancel_shipments(
+                    order, list(order.vendor_orders.exclude(status="cancelled")),
+                    reason="Unpaid order auto-cancelled", actor=None,
+                    role=services.SYSTEM,
+                )
                 count += 1
         self.stdout.write(f"Cancelled {count} order(s)")

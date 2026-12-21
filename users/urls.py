@@ -1,4 +1,5 @@
 from django.urls import path
+from rest_framework.routers import DefaultRouter
 from .views import (
     UserRegistrationView,
     LoginView,
@@ -9,7 +10,15 @@ from .views import (
     MyProfileView,
     RefreshTokenView,
     LogoutView,
+    CSRFTokenView,
+    AddressViewSet,
+    PasswordChangeView,
+    ForgotPasswordView,
+    ResetPasswordView,
 )
+
+router = DefaultRouter()
+router.register("addresses", AddressViewSet, basename="address")
 
 urlpatterns = [
 
@@ -22,5 +31,9 @@ urlpatterns = [
     path("profile/", MyProfileView.as_view()),
     path("token/refresh/", RefreshTokenView.as_view()),
     path("logout/", LogoutView.as_view()),
+    path("csrf/", CSRFTokenView.as_view()),
+    path("password/change/", PasswordChangeView.as_view()),
+    path("password/forgot/", ForgotPasswordView.as_view()),
+    path("password/reset/", ResetPasswordView.as_view()),
 
-]
+] + router.urls

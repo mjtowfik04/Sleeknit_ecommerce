@@ -72,6 +72,20 @@ class ProductSizeSerializer(serializers.ModelSerializer):
         fields = ["id", "product", "size", "size_display", "value"]
         read_only_fields = ["id"]
 
+    def to_internal_value(self, data):
+        # পুরনো ক্লায়েন্টের "NULL" / null কে "সাইজ নেই" ধরি
+        if hasattr(data, "get") and data.get("size") in (None, "NULL"):
+            data = data.copy()
+            data["size"] = ""
+        return super().to_internal_value(data)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not instance.size:  # "NULL" লেখা নয়, সত্যিকারের null
+            data["size"] = None
+            data["size_display"] = None
+        return data
+
 
 # --------------------------------------------------------------------------
 # Attribute (শুধু তথ্য: Material, Brand, Warranty ...)
@@ -273,6 +287,11 @@ def sync_variants(product, items):
             variant.delete()
 
 
+class RejectionSerializer(serializers.Serializer):
+    """admin কেন reject করছে তা বাধ্যতামূলক, যাতে ভেন্ডর জানে কী ঠিক করতে হবে"""
+    reason = serializers.CharField(max_length=1000)
+
+
 # --------------------------------------------------------------------------
 # Product
 # --------------------------------------------------------------------------
@@ -320,13 +339,15 @@ class ProductSerializer(serializers.ModelSerializer):
             "discount_percentage", "discount_expired_at", "stock",
             "available_stock", "in_stock", "weight", "weight_unit",
             "weight_label", "mix_design_available", "custom_design_available",
-            "status", "status_display", "is_active", "images", "sizes",
+            "status", "status_display", "rejection_reason", "is_active",
+            "images", "sizes",
             "attributes", "attributes_input", "has_variants", "option_groups",
             "variants", "variants_input", "rating_average", "rating_count",
             "sold_count", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "store", "slug", "status", "created_at", "updated_at",
+            "id", "store", "slug", "status", "rejection_reason",
+            "created_at", "updated_at",
         ]
 
     # ---------- helpers ----------
