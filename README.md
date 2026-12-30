@@ -239,3 +239,20 @@ A variant is one buyable combination, e.g. `Color: Black + Storage: 128GB`. Opti
 - `GET /products/facets/` -> brands, option values and price range for the shop sidebar.
 - `GET /products/{slug}/rating-summary/` -> average, count and 5..1 star breakdown.
 - `GET /categories/` now includes `product_count` (own + direct sub-categories).
+
+## Production checklist
+
+```dotenv
+DEBUG=False
+ALLOWED_HOSTS=api.example.com
+FRONTEND_URL=https://shop.example.com
+CSRF_TRUSTED_ORIGINS=https://shop.example.com
+CORS_ALLOWED_ORIGINS=https://shop.example.com
+API_DOCS_ENABLED=False
+# SSLCOMMERZ_STORE_ID / SSLCOMMERZ_STORE_PASSWORD: খালি থাকলে শুধু COD
+```
+
+- `python manage.py send_test_email you@example.com` দিয়ে SMTP যাচাই করুন।
+- Docs চালু করলেও (`API_DOCS_ENABLED=True`) শুধু staff দেখতে পারবে।
+- নতুন API: `GET /stores/me/` (vendor), `GET /admin-api/payments/`, `GET /admin-api/coupons/` (staff)।
+- পাসওয়ার্ড বদল বা reset হলে আগের সব access/refresh টোকেন বাতিল হয়।

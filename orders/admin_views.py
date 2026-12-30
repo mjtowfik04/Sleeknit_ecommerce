@@ -22,10 +22,11 @@ from vendors.models import Store
 
 from . import services
 from .admin_serializers import (
+    AdminCouponSerializer,
     AdminOrderDetailSerializer, AdminOrderEditSerializer, AdminOrderListSerializer,
     AdminShipmentListSerializer, AdminVendorOrderSerializer,
 )
-from .models import Order, OrderItem, VendorOrder
+from .models import Coupon, Order, OrderItem, VendorOrder
 from .serializers import ShipmentStatusInputSerializer
 
 LOW_STOCK = 5
@@ -294,3 +295,54 @@ class AdminShipmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             tracking_number=data.get("tracking_number", ""), courier=data.get("courier"),
         )
         return Response(AdminVendorOrderSerializer(self.get_queryset().get(pk=shipment.pk)).data)
+
+
+class AdminCouponViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, GenericViewSet):
+    """GET /admin-api/coupons/?status=active|inactive|scheduled|expired|exhausted
+    &is_active=true|false&expired=true|false&search=
+
+    status = coupon_state() (checkout-এর validation-ও এটাই)। per-user সীমা ও ন্যূনতম অর্ডার
+    ক্রেতা/cart-ভেদে আলাদা, তাই "active" কুপনও কারো ক্ষেত্রে validate না হতে পারে।
+    """
+    serializer_class = AdminCouponSerializer
+    permission_classes = [IsAdminUser]
+    pagination_class = DefaultPagination
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "now": self.now}
+
+    def initial(self, request, *args, **kwargs):
+        self.now = timezone.now()  # filter ও status একই সময় ধরে
+        super().initial(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = Coupon.objects.order_by("-created_at", "-id")
+        if self.action != "list":
+            return queryset
+        params = self.request.query_params
+        inactive = Q(is_active=False)
+        scheduled = Q(starts_at__isnull=False, starts_at__gt=self.now)
+        expired = Q(expires_at__isnull=False, expires_at__lte=self.now)
+        exhausted = Q(usage_limit__isnull=False, used_count__gte=F("usage_limit"))
+        states = {
+            "inactive": inactive,
+            "scheduled": ~inactive & scheduled,
+            "expired": ~inactive & ~scheduled & expired,
+            "exhausted": ~inactive & ~scheduled & ~expired & exhausted,
+            "active": ~inactive & ~scheduled & ~expired & ~exhausted,
+        }
+        status = params.get("status")
+        if status:
+            if status not in states:
+                raise serializers.ValidationError({"status": "অজানা status।"})
+            queryset = queryset.filter(states[status])
+        for name, condition in (("is_active", ~inactive), ("expired", expired)):
+            value = params.get(name, "").lower()
+            if value in ("true", "1"):
+                queryset = queryset.filter(condition)
+            elif value in ("false", "0"):
+                queryset = queryset.filter(~condition)
+        search = (params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(Q(code__icontains=search) | Q(description__icontains=search))
+        return queryset

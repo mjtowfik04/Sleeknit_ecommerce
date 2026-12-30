@@ -17,6 +17,28 @@ def money(value):
     return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def coupon_state(coupon, now=None):
+    """inactive | scheduled | expired | exhausted | active (এই ক্রমে)"""
+    now = now or timezone.now()
+    if not coupon.is_active:
+        return "inactive"
+    if coupon.starts_at and now < coupon.starts_at:
+        return "scheduled"
+    if coupon.expires_at and now >= coupon.expires_at:
+        return "expired"
+    if coupon.usage_limit is not None and coupon.used_count >= coupon.usage_limit:
+        return "exhausted"
+    return "active"
+
+
+STATE_ERRORS = {
+    "inactive": "এই কুপন ব্যবহার করা যাবে না।",
+    "scheduled": "এই কুপন এখনো চালু হয়নি।",
+    "expired": "এই কুপনের মেয়াদ শেষ।",
+    "exhausted": "এই কুপনের ব্যবহারের সীমা শেষ।",
+}
+
+
 def validate_coupon(code, user, subtotal, lock=False):
     """(coupon, discount) ফেরত দেয়, নইলে CouponError। lock=True হলে row lock (order তৈরির সময়)"""
     code = (code or "").strip().upper()
@@ -25,16 +47,9 @@ def validate_coupon(code, user, subtotal, lock=False):
     queryset = Coupon.objects.select_for_update() if lock else Coupon.objects
     coupon = queryset.filter(code=code).first()
     # অজানা কোড ও নিষ্ক্রিয় কোডের একই উত্তর: কোড অনুমান করে খোঁজা কঠিন
-    if not coupon or not coupon.is_active:
-        raise CouponError("এই কুপন ব্যবহার করা যাবে না।")
-
-    now = timezone.now()
-    if coupon.starts_at and now < coupon.starts_at:
-        raise CouponError("এই কুপন এখনো চালু হয়নি।")
-    if coupon.expires_at and now >= coupon.expires_at:
-        raise CouponError("এই কুপনের মেয়াদ শেষ।")
-    if coupon.usage_limit is not None and coupon.used_count >= coupon.usage_limit:
-        raise CouponError("এই কুপনের ব্যবহারের সীমা শেষ।")
+    state = coupon_state(coupon) if coupon else "inactive"
+    if state != "active":
+        raise CouponError(STATE_ERRORS[state])
     used_by_user = CouponRedemption.objects.filter(
         coupon=coupon, user=user, released=False
     ).count()

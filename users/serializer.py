@@ -4,6 +4,10 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from phonenumber_field.serializerfields import PhoneNumberField
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.utils import get_md5_hash_password
 from .models import Address, User
 
 
@@ -80,13 +84,22 @@ class UserSerializer(serializers.ModelSerializer):
             "email",
             "user_name",
             "phone",
+            "is_staff",
+            "is_superuser",
         ]
 
         read_only_fields = [
             "id",
             "role",
             "email",
+            "is_staff",
+            "is_superuser",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["role"] = instance.api_role
+        return data
 
     def validate_user_name(self, value):
         others = User.objects.exclude(pk=self.instance.pk)
@@ -200,7 +213,8 @@ class ResetPasswordSerializer(serializers.Serializer):
 
         invalid = serializers.ValidationError("Invalid or expired reset link")
         try:
-            user = User.objects.get(pk=force_str(urlsafe_base64_decode(attrs["uid"])))
+            user = User.objects.select_for_update().get(
+                pk=force_str(urlsafe_base64_decode(attrs["uid"])))
         except (TypeError, ValueError, OverflowError, User.DoesNotExist):
             raise invalid
         if not user.is_active or not default_token_generator.check_token(user, attrs["token"]):
@@ -209,3 +223,12 @@ class ResetPasswordSerializer(serializers.Serializer):
         attrs["user"] = user
         return attrs
 
+
+class RefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        token = self.token_class(attrs["refresh"])
+        user = User.objects.filter(pk=token.get(api_settings.USER_ID_CLAIM)).first()
+        claim = token.get(api_settings.REVOKE_TOKEN_CLAIM)
+        if not user or claim != get_md5_hash_password(user.password):
+            raise InvalidToken("Session expired. Please log in again.")
+        return super().validate(attrs)
