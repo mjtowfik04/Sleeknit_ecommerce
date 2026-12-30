@@ -17,7 +17,6 @@ DEBUG = False if IS_DEPLOYED else config('DEBUG', default=False, cast=bool)
 ALLOWED_HOSTS = [
     host for host in config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv()) if host
 ]
-# Vercel নিজের দেওয়া domain-গুলো (scheme ছাড়া)
 ALLOWED_HOSTS += [
     os.environ[name] for name in ('VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL')
     if IS_DEPLOYED and os.environ.get(name)
@@ -210,7 +209,7 @@ SSR_API_KEY = config('SSR_API_KEY', default='')
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Sleeknit E-commerce',
-    'DESCRIPTION': 'Bdcalling academy project',
+    'DESCRIPTION': 'Picobazer',
     'VERSION': '1.0.0',
     # সব environment-এ শুধু staff (Django admin session অথবা লগইন কুকি/Bearer)
     'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],

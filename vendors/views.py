@@ -57,13 +57,22 @@ class StoreViewSet(ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
-    @action(detail=False, methods=["get"])
+    @action(detail=False, methods=["get", "put", "patch"])
     def me(self, request):
-        """GET /stores/me/ — vendor-এর নিজের দোকান (যেকোনো status)"""
+        """GET/PUT/PATCH /stores/me/ — vendor শুধু নিজের দোকান দেখবে ও বদলাবে"""
         store = Store.objects.filter(user=request.user).first()
         if not store:
             raise NotFound("আপনার এখনো কোনো দোকান নেই।")
-        return Response(self.get_serializer(store).data)
+
+        if request.method == "GET":
+            return Response(self.get_serializer(store).data)
+
+        serializer = self.get_serializer(
+            store, data=request.data, partial=request.method == "PATCH"
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
 
 # শুধু admin (is_staff) এর জন্য
