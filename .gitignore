@@ -18,3 +18,5 @@ staticfiles/
 .DS_Store
 Thumbs.db
 private/
+
+test.db
