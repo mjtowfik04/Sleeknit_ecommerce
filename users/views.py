@@ -27,6 +27,7 @@ from .serializer import (
     ForgotPasswordSerializer,
     PasswordChangeSerializer,
     ResetPasswordSerializer,
+    RefreshSerializer,
 )
 from .utils import generate_and_send_otp, revoke_all_sessions, send_password_reset_email
 
@@ -81,7 +82,9 @@ class LoginView(APIView):
                 "id": user.id,
                 "name": user.name,
                 "email": user.email,
-                "role": user.role,
+                "role": user.api_role,
+                "is_staff": user.is_staff,
+                "is_superuser": user.is_superuser,
             },
         }
         if settings.AUTH_RETURN_TOKENS_IN_BODY:
@@ -113,8 +116,11 @@ class UserListView(generics.ListAPIView):
     def get_queryset(self):
         queryset = User.objects.all()
         params = self.request.query_params
-        if params.get("role") in {r for r, _ in User.ROLE_CHOICES}:
-            queryset = queryset.filter(role=params["role"])
+        # response-এর role-এর সাথে মিল রেখে: admin = staff, বাকিরা non-staff
+        if params.get("role") == "admin":
+            queryset = queryset.filter(is_staff=True)
+        elif params.get("role") in {r for r, _ in User.ROLE_CHOICES}:
+            queryset = queryset.filter(role=params["role"], is_staff=False)
         for flag in ("is_active", "is_staff"):
             value = params.get(flag, "").lower()
             if value in ("true", "1", "false", "0"):
@@ -159,6 +165,7 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 
 # Refresh Token (simplejwt এর নিজের view, rotation ও blacklist সামলায়)
 class RefreshTokenView(TokenRefreshView):
+    serializer_class = RefreshSerializer
     permission_classes = [permissions.AllowAny]
     authentication_classes = []  # access কুকি মেয়াদোত্তীর্ণ হলেও refresh চলবে
     throttle_classes = [ScopedRateThrottle]

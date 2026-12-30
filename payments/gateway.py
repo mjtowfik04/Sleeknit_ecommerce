@@ -10,6 +10,10 @@ class GatewayError(Exception):
     pass
 
 
+def is_configured():
+    return bool(settings.SSLCOMMERZ_STORE_ID and settings.SSLCOMMERZ_STORE_PASSWORD)
+
+
 def _base_url():
     name = "sandbox" if settings.SSLCOMMERZ_SANDBOX else "securepay"
     return f"https://{name}.sslcommerz.com"

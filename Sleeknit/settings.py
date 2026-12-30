@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
 from datetime import timedelta
 from decouple import config, Csv
+from django.core.exceptions import ImproperlyConfigured
 import dj_database_url
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import cloudinary
@@ -8,13 +10,20 @@ import cloudinary
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = config('SECRET_KEY')
-DEBUG = config('DEBUG', default=False, cast=bool)
+# Vercel-এর production/preview-তে env ভুল করে DEBUG=True থাকলেও বন্ধ থাকবে
+IS_DEPLOYED = os.environ.get('VERCEL_ENV') in ('production', 'preview')
+DEBUG = False if IS_DEPLOYED else config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = config(
-    'ALLOWED_HOSTS',
-    default='127.0.0.1,localhost',
-    cast=Csv()
-)
+ALLOWED_HOSTS = [
+    host for host in config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv()) if host
+]
+# Vercel নিজের দেওয়া domain-গুলো (scheme ছাড়া)
+ALLOWED_HOSTS += [
+    os.environ[name] for name in ('VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL')
+    if IS_DEPLOYED and os.environ.get(name)
+]
+if not DEBUG and '*' in ALLOWED_HOSTS:
+    raise ImproperlyConfigured("Production-এ ALLOWED_HOSTS='*' চলবে না; আসল domain দিন।")
 AUTH_USER_MODEL = 'users.User'
 
 INSTALLED_APPS = [
@@ -162,6 +171,8 @@ EMAIL_USE_SSL = False
 EMAIL_HOST_USER = config('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = config('EMAIL_HOST_USER')
+# SMTP সাড়া না দিলে request যেন ঝুলে না থাকে
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
 
 REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'Sleeknit.exceptions.handler',
@@ -201,14 +212,12 @@ SPECTACULAR_SETTINGS = {
     'TITLE': 'Sleeknit E-commerce',
     'DESCRIPTION': 'Bdcalling academy project',
     'VERSION': '1.0.0',
-    # DEBUG এর বাইরে শুধু লগইন করা staff (Django admin session) schema দেখতে পারবে
-    'SERVE_PERMISSIONS': (
-        ['rest_framework.permissions.AllowAny'] if DEBUG
-        else ['rest_framework.permissions.IsAdminUser']
-    ),
-    'SERVE_AUTHENTICATION': (
-        None if DEBUG else ['rest_framework.authentication.SessionAuthentication']
-    ),
+    # সব environment-এ শুধু staff (Django admin session অথবা লগইন কুকি/Bearer)
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
+    'SERVE_AUTHENTICATION': [
+        'rest_framework.authentication.SessionAuthentication',
+        'users.authentication.CookieJWTAuthentication',
+    ],
 }
 
 SIMPLE_JWT = {
@@ -218,6 +227,8 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': True,
     'UPDATE_LAST_LOGIN': True,
     'AUTH_HEADER_TYPES': ('Bearer', 'JWT'),
+    # পাসওয়ার্ড বদলালে আগের access/refresh টোকেন সাথে সাথে বাতিল
+    'CHECK_REVOKE_TOKEN': True,
 }
 
 # পাসওয়ার্ড রিসেট লিংক ১ ঘণ্টা বৈধ
@@ -226,7 +237,11 @@ PASSWORD_RESET_TIMEOUT = 3600
 # কুকি সেশন
 AUTH_COOKIE_ACCESS = 'sk_access'
 AUTH_COOKIE_REFRESH = 'sk_refresh'
-AUTH_COOKIE_SECURE = not DEBUG
+# সব কুকি Secure; শুধু local HTTP dev-এ (DEBUG=True) COOKIE_SECURE=False দেওয়া যায়
+COOKIE_SECURE = config('COOKIE_SECURE', default=True, cast=bool) if DEBUG else True
+AUTH_COOKIE_SECURE = COOKIE_SECURE
+CSRF_COOKIE_SECURE = COOKIE_SECURE
+SESSION_COOKIE_SECURE = COOKIE_SECURE
 AUTH_COOKIE_SAMESITE = config('AUTH_COOKIE_SAMESITE', default='Lax')
 AUTH_COOKIE_DOMAIN = config('AUTH_COOKIE_DOMAIN', default='')
 # পুরনো ফ্রন্টএন্ড মাইগ্রেশনের সময়ই শুধু True; শেষে False (টোকেন JS-এ যাবে না)
@@ -251,8 +266,6 @@ if REDIS_URL:
 # HTTPS
 if not DEBUG:
     SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=True, cast=bool)
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=3600, cast=int)
     if config('BEHIND_PROXY', default=False, cast=bool):
         SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

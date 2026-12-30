@@ -41,6 +41,11 @@ class User (AbstractUser):
     REQUIRED_FIELDS = []
     objects = CustomUserManager()
 
+    @property
+    def api_role(self):
+        """API-তে দেখানো role: staff হলে 'admin', নইলে DB-র customer/vendor"""
+        return "admin" if self.is_staff else self.role
+
     def __str__(self):
         return self.email
 

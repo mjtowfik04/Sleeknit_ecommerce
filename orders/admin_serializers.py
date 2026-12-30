@@ -1,9 +1,11 @@
+from django.utils import timezone
 from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
 
 from payments.models import Payment
 
-from .models import Order, OrderItem, ShipmentStatusHistory, VendorOrder
+from .models import Coupon, Order, OrderItem, ShipmentStatusHistory, VendorOrder
+from .pricing import coupon_state
 
 
 class AdminPaymentSerializer(serializers.ModelSerializer):
@@ -116,3 +118,22 @@ class AdminOrderDetailSerializer(AdminOrderListSerializer):
             "delivery_fee", "placed_total_amount", "archived_at",
             "coupon_code", "vendor_orders", "payments",
         ]
+
+
+class AdminCouponSerializer(serializers.ModelSerializer):
+    status = serializers.SerializerMethodField()
+    is_expired = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Coupon
+        fields = ["id", "code", "description", "discount_type", "value",
+                  "min_order_amount", "max_discount", "starts_at", "expires_at",
+                  "usage_limit", "per_user_limit", "used_count", "is_active",
+                  "status", "is_expired", "created_at"]
+
+    def get_status(self, coupon) -> str:
+        return coupon_state(coupon, self.context.get("now"))
+
+    def get_is_expired(self, coupon) -> bool:
+        now = self.context.get("now") or timezone.now()
+        return bool(coupon.expires_at and now >= coupon.expires_at)

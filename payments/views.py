@@ -38,6 +38,8 @@ class PaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         data = PaymentStartSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         method = data.validated_data["method"]
+        if method == Payment.Method.SSLCOMMERZ and not gateway.is_configured():
+            raise serializers.ValidationError("Online payment এখন চালু নেই। Cash On Delivery বেছে নিন।")
 
         with transaction.atomic():
             order = (

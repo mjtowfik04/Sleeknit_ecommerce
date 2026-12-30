@@ -169,6 +169,7 @@ class PasswordTests(TestCase):
         for uid, token in (("zz", "bad"), (uid_o, "bad-token"), ("", ""), (uid_o, token_o[::-1])):
             res = APIClient().post("/password/reset/", {"uid": uid, "token": token, "new_password": NEW_PW}, format="json")
             self.assertEqual(res.status_code, 400, (uid, token))
+        cache.clear()  # reset endpoint-এর rate limit
         # অন্য user এর uid + আমার token মিলবে না
         APIClient().post("/password/forgot/", {"email": "u@x.com"}, format="json")
         _, token_u = self.reset_link()

@@ -63,7 +63,8 @@ def set_auth_cookies(response, access=None, refresh=None):
 
 def clear_auth_cookies(response):
     for name in (settings.AUTH_COOKIE_ACCESS, settings.AUTH_COOKIE_REFRESH):
-        response.delete_cookie(
-            name, path="/", domain=settings.AUTH_COOKIE_DOMAIN or None,
-            samesite=settings.AUTH_COOKIE_SAMESITE,
+        # delete_cookie() Secure flag বাদ দেয়, তাই নিজে মেয়াদোত্তীর্ণ কুকি সেট করি
+        response.set_cookie(
+            name, "", max_age=0, expires="Thu, 01 Jan 1970 00:00:00 GMT",
+            **_cookie_args(),
         )

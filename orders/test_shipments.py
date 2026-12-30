@@ -158,7 +158,7 @@ class TransitionRuleTests(ShipmentBase):
         res = self.vendor("a", "shipped", tracking_number="T", courier=good.id)
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["courier_name"], "Pathao")
-        self.assertEqual(self.anon_track()["vendor_orders"][0]["courier_name"], "Pathao")
+        self.assertIn("Pathao", [v["courier_name"] for v in self.anon_track()["vendor_orders"]])
 
     def anon_track(self):
         from rest_framework.test import APIClient

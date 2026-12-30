@@ -18,7 +18,7 @@ from .serializers import AdminStoreSerializer, StoreSerializer
 
 class IsVendor(BasePermission):
     """দোকান খোলার যোগ্যতা: শুধু vendor role (customer/admin না)"""
-    message = "শুধু vendor অ্যাকাউন্ট দোকান খুলতে পারে।"
+    message = "এটা শুধু vendor অ্যাকাউন্টের জন্য।"
 
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.role == "vendor"
@@ -40,6 +40,8 @@ class StoreViewSet(ModelViewSet):
     def get_permissions(self):
         if self.action == "create":
             return [IsAuthenticated(), IsVendor()]
+        if self.action == "me":
+            return [IsAuthenticated(), IsVendor()]
         return super().get_permissions()
 
     def get_queryset(self):
@@ -54,6 +56,14 @@ class StoreViewSet(ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+    @action(detail=False, methods=["get"])
+    def me(self, request):
+        """GET /stores/me/ — vendor-এর নিজের দোকান (যেকোনো status)"""
+        store = Store.objects.filter(user=request.user).first()
+        if not store:
+            raise NotFound("আপনার এখনো কোনো দোকান নেই।")
+        return Response(self.get_serializer(store).data)
 
 
 # শুধু admin (is_staff) এর জন্য
